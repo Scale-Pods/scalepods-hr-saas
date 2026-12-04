@@ -43,10 +43,13 @@ interface TelephonyConnection {
 }
 
 interface PlivoCandidate {
-  phone_number: string;
-  telephony_provider_id: string;
-  country_iso: string;
+  phone_number?: string;
+  number?: string;
+  telephony_provider_id?: string;
+  country_iso?: string;
+  country?: string;
   number_type?: string;
+  type?: string;
   monthly_rental_rate?: string;
   region?: string;
   voice_enabled?: boolean;
@@ -178,15 +181,20 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
   };
 
   const handlePurchase = async (item: PlivoCandidate) => {
-    setPurchasingPhone(item.phone_number);
+    const phoneNum = (item.phone_number || item.number || "").trim();
+    if (!phoneNum) {
+      showErrorToast("Selected number is missing a phone number.");
+      return;
+    }
+    setPurchasingPhone(phoneNum);
     try {
       const res = await fetch("/api/telephony/numbers/purchase", {
         method: "POST",
         headers: authHeaders(),
         body: JSON.stringify({
-          phone_number: item.phone_number,
-          telephony_provider_id: item.telephony_provider_id,
-          country_iso: item.country_iso || searchCountry,
+          phone_number: phoneNum,
+          telephony_provider_id: item.telephony_provider_id || "mh00mke5j83neo",
+          country_iso: item.country_iso || item.country || searchCountry,
         }),
       });
       const data = await res.json();
@@ -194,7 +202,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
         showErrorToast(data.error || "Number purchase failed.");
         return;
       }
-      showToast(`Purchased ${item.phone_number} successfully!`);
+      showToast(`Purchased ${phoneNum} successfully!`);
       await loadStatus();
       setActiveTab("existing");
     } catch (err) {
@@ -531,34 +539,38 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
 
               {availableNumbers.length > 0 && (
                 <div className="divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
-                  {availableNumbers.map((item) => (
-                    <div
-                      key={item.phone_number}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
-                    >
-                      <div>
-                        <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-                          {item.phone_number}
-                        </span>
-                        <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                          {item.region || item.country_iso} · {item.number_type || searchType}
-                          {item.monthly_rental_rate ? ` · $${item.monthly_rental_rate}/mo` : ""}
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={purchasingPhone === item.phone_number}
-                        onClick={() => handlePurchase(item)}
+                  {availableNumbers.map((item) => {
+                    const phoneNum = item.phone_number || item.number || "";
+                    return (
+                      <div
+                        key={phoneNum}
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
                       >
-                        {purchasingPhone === item.phone_number ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          "Buy Number"
-                        )}
-                      </Button>
-                    </div>
-                  ))}
+                        <div>
+                          <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
+                            {phoneNum}
+                          </span>
+                          <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                            {item.region || item.country_iso || item.country} ·{" "}
+                            {item.number_type || item.type || searchType}
+                            {item.monthly_rental_rate ? ` · $${item.monthly_rental_rate}/mo` : ""}
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={purchasingPhone === phoneNum}
+                          onClick={() => handlePurchase(item)}
+                        >
+                          {purchasingPhone === phoneNum ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            "Buy Number"
+                          )}
+                        </Button>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

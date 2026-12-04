@@ -12,13 +12,12 @@ export async function POST(req: Request) {
 
     const phoneNumber = typeof body?.phone_number === "string" ? body.phone_number.trim() : "";
     const telephonyProviderId =
-      typeof body?.telephony_provider_id === "string" ? body.telephony_provider_id.trim() : "";
+      typeof body?.telephony_provider_id === "string" && body.telephony_provider_id.trim()
+        ? body.telephony_provider_id.trim()
+        : "mh00mke5j83neo";
 
-    if (!phoneNumber || !telephonyProviderId) {
-      return NextResponse.json(
-        { error: "phone_number and telephony_provider_id are required" },
-        { status: 400 },
-      );
+    if (!phoneNumber) {
+      return NextResponse.json({ error: "phone_number is required" }, { status: 400 });
     }
 
     return await forwardTelephonyToN8n(req, "telephony/numbers/purchase", {
