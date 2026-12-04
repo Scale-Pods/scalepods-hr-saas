@@ -157,30 +157,53 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
     return h;
   }, [accessToken]);
 
-  const loadStatus = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/telephony/status", {
-        headers: authHeaders(),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setConnected(Boolean(data.connected));
-        setConnection(data.connection || null);
-        setNumbers(Array.isArray(data.phone_numbers) ? data.phone_numbers : []);
-        if (!data.connected) {
-          setShowKeyForm(true);
+  const loadStatus = useCallback(
+    async (syncWithDialnexa = false) => {
+      setLoading(true);
+      try {
+        const res = await fetch("/api/telephony/status", {
+          headers: authHeaders(),
+        });
+        const data = await res.json();
+        if (res.ok) {
+          const isConnected = Boolean(data.connected);
+          setConnected(isConnected);
+          setConnection(data.connection || null);
+          setNumbers(Array.isArray(data.phone_numbers) ? data.phone_numbers : []);
+          if (!isConnected) {
+            setShowKeyForm(true);
+          } else if (syncWithDialnexa) {
+            try {
+              const syncRes = await fetch("/api/telephony/numbers/sync", {
+                method: "POST",
+                headers: authHeaders(),
+                body: JSON.stringify({}),
+              });
+              if (syncRes.ok) {
+                const refreshed = await fetch("/api/telephony/status", {
+                  headers: authHeaders(),
+                });
+                const refreshedData = await refreshed.json();
+                if (refreshed.ok && Array.isArray(refreshedData.phone_numbers)) {
+                  setNumbers(refreshedData.phone_numbers);
+                }
+              }
+            } catch {
+              // Keep cached Supabase numbers if DialNexa sync fails on background refresh
+            }
+          }
         }
+      } catch {
+        // ignore initial load error
+      } finally {
+        setLoading(false);
       }
-    } catch {
-      // ignore initial load error
-    } finally {
-      setLoading(false);
-    }
-  }, [authHeaders]);
+    },
+    [authHeaders],
+  );
 
   useEffect(() => {
-    loadStatus();
+    void loadStatus(true);
   }, [loadStatus]);
 
   const handleConnect = async (e: React.FormEvent) => {
