@@ -44,15 +44,39 @@ interface TelephonyConnection {
 
 interface PlivoCandidate {
   phone_number?: string;
+  phoneNumber?: string;
   number?: string;
+  did?: string;
+  msisdn?: string;
   telephony_provider_id?: string;
+  telephonyProviderId?: string;
   country_iso?: string;
+  countryISO?: string;
   country?: string;
   number_type?: string;
+  numberType?: string;
   type?: string;
-  monthly_rental_rate?: string;
+  monthly_rental_rate?: string | number;
+  monthlyRentalRate?: string | number;
+  rate?: string | number;
   region?: string;
   voice_enabled?: boolean;
+}
+
+function getCandidatePhone(item: PlivoCandidate): string {
+  return String(
+    item.phone_number || item.phoneNumber || item.number || item.did || item.msisdn || "",
+  ).trim();
+}
+
+const USD_TO_INR_RATE = 85;
+
+function formatMonthlyRateInr(rate?: string | number): string | null {
+  if (rate === undefined || rate === null || rate === "") return null;
+  const usd = Number(rate);
+  if (!Number.isFinite(usd) || usd <= 0) return null;
+  const inr = usd * USD_TO_INR_RATE;
+  return `₹${inr.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/mo`;
 }
 
 type NumberTab = "existing" | "buy" | "sip";
@@ -166,7 +190,11 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
         ? data.numbers
         : Array.isArray(data.objects)
           ? data.objects
-          : [];
+          : Array.isArray(data.data?.objects)
+            ? data.data.objects
+            : Array.isArray(data)
+              ? data
+              : [];
       setAvailableNumbers(list);
       if (list.length === 0) {
         showToast(
@@ -181,7 +209,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
   };
 
   const handlePurchase = async (item: PlivoCandidate) => {
-    const phoneNum = (item.phone_number || item.number || "").trim();
+    const phoneNum = getCandidatePhone(item);
     if (!phoneNum) {
       showErrorToast("Selected number is missing a phone number.");
       return;
@@ -193,8 +221,9 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
         headers: authHeaders(),
         body: JSON.stringify({
           phone_number: phoneNum,
-          telephony_provider_id: item.telephony_provider_id || "mh00mke5j83neo",
-          country_iso: item.country_iso || item.country || searchCountry,
+          telephony_provider_id:
+            item.telephony_provider_id || item.telephonyProviderId || "mh00mke5j83neo",
+          country_iso: item.country_iso || item.countryISO || item.country || searchCountry,
         }),
       });
       const data = await res.json();
@@ -539,21 +568,24 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
 
               {availableNumbers.length > 0 && (
                 <div className="divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
-                  {availableNumbers.map((item) => {
-                    const phoneNum = item.phone_number || item.number || "";
+                  {availableNumbers.map((item, idx) => {
+                    const phoneNum = getCandidatePhone(item);
+                    const rateInr = formatMonthlyRateInr(
+                      item.monthly_rental_rate ?? item.monthlyRentalRate ?? item.rate,
+                    );
                     return (
                       <div
-                        key={phoneNum}
+                        key={phoneNum || `cand-${idx}`}
                         className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
                       >
                         <div>
                           <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-                            {phoneNum}
+                            {phoneNum || "Unknown number"}
                           </span>
                           <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                            {item.region || item.country_iso || item.country} ·{" "}
-                            {item.number_type || item.type || searchType}
-                            {item.monthly_rental_rate ? ` · $${item.monthly_rental_rate}/mo` : ""}
+                            {item.region || item.country_iso || item.countryISO || item.country} ·{" "}
+                            {item.number_type || item.numberType || item.type || searchType}
+                            {rateInr ? ` · ${rateInr}` : ""}
                           </div>
                         </div>
                         <Button
