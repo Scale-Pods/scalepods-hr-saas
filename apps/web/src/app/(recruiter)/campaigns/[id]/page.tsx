@@ -544,6 +544,7 @@ export default function CampaignDetailPage() {
     setIsSavingVoiceConfig(true);
     const targetConfig = configToSave || voiceConfigDraft;
     try {
+      let syncedAgentId: string | undefined;
       let publishedVersion: number | undefined;
       let syncedVoiceId: string | undefined;
       let syncedFromNumber: string | undefined;
@@ -558,20 +559,24 @@ export default function CampaignDetailPage() {
           },
           body: JSON.stringify({
             campaign_id: id,
+            phone_number_row_id: targetConfig.phone_number_row_id,
             voice_call_config: targetConfig,
             role_title: campaign.name,
             job_description: campaign.jd_text,
           }),
         });
         const syncData = await syncRes.json().catch(() => ({}));
-        if (syncData?.version_number) {
-          publishedVersion = syncData.version_number;
+        if (syncData?.agent_id) {
+          syncedAgentId = syncData.agent_id;
+        }
+        if (syncData?.version_number !== undefined) {
+          publishedVersion = Number(syncData.version_number);
         }
         if (syncData?.voice_id) {
           syncedVoiceId = syncData.voice_id;
         }
-        if (syncData?.outbound_from_number) {
-          syncedFromNumber = syncData.outbound_from_number;
+        if (syncData?.phone_number || syncData?.outbound_from_number) {
+          syncedFromNumber = syncData.phone_number || syncData.outbound_from_number;
         }
         if (syncData?.phone_number_id) {
           syncedPhoneNumberId = syncData.phone_number_id;
@@ -582,6 +587,8 @@ export default function CampaignDetailPage() {
 
       const finalConfig: DialnexaVoiceConfig = {
         ...targetConfig,
+        ...(syncedAgentId ? { agent_id: syncedAgentId } : {}),
+        ...(publishedVersion !== undefined ? { agent_version_number: publishedVersion } : {}),
         ...(syncedVoiceId ? { voice_id: syncedVoiceId } : {}),
         ...(syncedFromNumber ? { outbound_from_number: syncedFromNumber } : {}),
         ...(syncedPhoneNumberId ? { phone_number_id: syncedPhoneNumberId } : {}),
@@ -590,7 +597,14 @@ export default function CampaignDetailPage() {
       const supabase = supabaseBrowser();
       const { error } = await supabase
         .from("campaigns")
-        .update({ voice_call_config: finalConfig as unknown as Json })
+        .update({
+          voice_call_config: finalConfig as unknown as Json,
+          ...(syncedAgentId ? { dialnexa_agent_id: syncedAgentId } : {}),
+          ...(publishedVersion !== undefined ? { dialnexa_agent_version: publishedVersion } : {}),
+          ...(targetConfig.phone_number_row_id
+            ? { phone_number_id: targetConfig.phone_number_row_id }
+            : {}),
+        })
         .eq("id", id);
       if (error) throw error;
 
@@ -970,6 +984,7 @@ export default function CampaignDetailPage() {
                 onChange={setVoiceConfigDraft}
                 jobTitle={campaign.name}
                 jobDescription={campaign.jd_text || ""}
+                dialnexaAgentId={campaign.dialnexa_agent_id}
                 onSave={handleSaveVoiceConfig}
                 isSaving={isSavingVoiceConfig}
               />

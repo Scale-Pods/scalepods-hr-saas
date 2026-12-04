@@ -784,6 +784,7 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
               },
               body: JSON.stringify({
                 campaign_id: createdId,
+                phone_number_row_id: dialnexaConfig.phone_number_row_id,
                 voice_call_config: dialnexaConfig,
                 role_title: name,
                 job_description: jdText,
@@ -791,17 +792,33 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
             });
             if (syncRes.ok) {
               const syncJson = await syncRes.json();
-              if (syncJson?.version_number) {
+              if (syncJson?.agent_id || syncJson?.version_number !== undefined) {
                 updatedVoiceConfig = {
                   ...dialnexaConfig,
+                  ...(syncJson.agent_id ? { agent_id: syncJson.agent_id } : {}),
+                  ...(syncJson.version_number !== undefined
+                    ? { agent_version_number: Number(syncJson.version_number) }
+                    : {}),
                   ...(syncJson.voice_id ? { voice_id: syncJson.voice_id } : {}),
-                  ...(syncJson.outbound_from_number
-                    ? { outbound_from_number: syncJson.outbound_from_number }
+                  ...(syncJson.phone_number || syncJson.outbound_from_number
+                    ? {
+                        outbound_from_number:
+                          syncJson.phone_number || syncJson.outbound_from_number,
+                      }
                     : {}),
                   ...(syncJson.phone_number_id
                     ? { phone_number_id: syncJson.phone_number_id }
                     : {}),
                 };
+                if (syncJson.agent_id) {
+                  updateFields.dialnexa_agent_id = syncJson.agent_id;
+                }
+                if (syncJson.version_number !== undefined) {
+                  updateFields.dialnexa_agent_version = Number(syncJson.version_number);
+                }
+                if (dialnexaConfig.phone_number_row_id) {
+                  updateFields.phone_number_id = dialnexaConfig.phone_number_row_id;
+                }
               }
             }
           } catch (syncErr) {

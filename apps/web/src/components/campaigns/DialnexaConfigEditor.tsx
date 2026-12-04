@@ -92,6 +92,7 @@ export interface DialnexaConfigEditorProps {
   onChange: (value: DialnexaVoiceConfig) => void;
   jobTitle?: string;
   jobDescription?: string;
+  dialnexaAgentId?: string | null;
   className?: string;
   onSave?: (value: DialnexaVoiceConfig) => Promise<void> | void;
   isSaving?: boolean;
@@ -102,10 +103,40 @@ export function DialnexaConfigEditor({
   onChange,
   jobTitle,
   jobDescription,
+  dialnexaAgentId,
   className,
   onSave,
   isSaving = false,
 }: DialnexaConfigEditorProps) {
+  const [telephonyNumbers, setTelephonyNumbers] = useState<
+    Array<{
+      id: string;
+      phone_number: string;
+      dialnexa_phone_number_id: string;
+      source_type: string;
+      friendly_name?: string | null;
+    }>
+  >([]);
+  const [telephonyConnected, setTelephonyConnected] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/telephony/status")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setTelephonyConnected(Boolean(data.connected));
+        if (Array.isArray(data.phone_numbers)) {
+          setTelephonyNumbers(data.phone_numbers);
+        }
+      })
+      .catch(() => {
+        // Ignore in offline/unit-test environments
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const detectedInitialType = useMemo<VoiceCallTypeId>(() => {
     const promptLower = (value.prompt || "").toLowerCase();
     if (
@@ -594,6 +625,70 @@ export function DialnexaConfigEditor({
       </div>
 
       <div className="space-y-5 animate-in fade-in duration-200">
+        {/* ── Outbound Caller ID & Dedicated Agent ── */}
+        <div className="rounded-2xl border border-border/80 bg-card/90 p-4 shadow-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h5 className="text-sm font-bold text-foreground">
+                Outbound Caller ID & Dedicated Agent
+              </h5>
+              <p className="text-xs text-muted-foreground">
+                Select a phone number from your connected DialNexa workspace. Saving this campaign
+                provisions and links a dedicated DialNexa agent.
+              </p>
+            </div>
+            {(dialnexaAgentId || value.agent_id) && (
+              <Badge variant="outline" className="font-mono text-[11px]">
+                Agent: {dialnexaAgentId || value.agent_id}
+              </Badge>
+            )}
+          </div>
+
+          {telephonyConnected === false ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              <span>
+                Connect your DialNexa API key & phone numbers in Settings to use your own caller ID.
+              </span>
+              <a href="/settings" className="font-semibold underline hover:text-amber-100">
+                Open Telephony Settings →
+              </a>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-3">
+              <select
+                aria-label="Outbound Phone Number"
+                value={value.phone_number_row_id || ""}
+                onChange={(e) => {
+                  const selectedId = e.target.value;
+                  const match = telephonyNumbers.find((n) => n.id === selectedId);
+                  onChange({
+                    ...value,
+                    phone_number_row_id: selectedId || undefined,
+                    phone_number_id: match?.dialnexa_phone_number_id || value.phone_number_id,
+                    outbound_from_number: match?.phone_number || value.outbound_from_number,
+                  });
+                }}
+                className="h-9 min-w-[260px] flex-1 rounded-md border border-border bg-background px-3 text-sm text-foreground"
+              >
+                <option value="">
+                  {telephonyNumbers.length > 0
+                    ? "Default workspace caller ID"
+                    : "No workspace numbers synced yet (configure in Settings)"}
+                </option>
+                {telephonyNumbers.map((num) => (
+                  <option key={num.id} value={num.id}>
+                    {num.phone_number}
+                    {num.friendly_name ? ` — ${num.friendly_name}` : ""} ({num.source_type})
+                  </option>
+                ))}
+              </select>
+              <a href="/settings" className="text-xs font-medium text-primary hover:underline">
+                Buy / Connect Number →
+              </a>
+            </div>
+          )}
+        </div>
+
         {/* ── STEP 1: Pick Call Type ── */}
         <div className="rounded-2xl border border-border/80 bg-card/90 p-5 shadow-xs space-y-3.5">
           <div className="flex items-center gap-2.5">

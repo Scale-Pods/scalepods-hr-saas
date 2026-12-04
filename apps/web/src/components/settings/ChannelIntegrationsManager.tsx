@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { DialnexaTelephonySettings } from "@/components/settings/DialnexaTelephonySettings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
@@ -45,6 +46,7 @@ export function ChannelIntegrationsManager({
   const [disconnectingEmail, setDisconnectingEmail] = useState(false);
   const [connectingWhatsApp, setConnectingWhatsApp] = useState(false);
   const [disconnectingWhatsApp, setDisconnectingWhatsApp] = useState(false);
+  const [showVoiceSetup, setShowVoiceSetup] = useState(false);
   const [metaConfig, setMetaConfig] = useState<{ app_id?: string; config_id?: string } | null>(
     null,
   );
@@ -432,7 +434,7 @@ export function ChannelIntegrationsManager({
       </div>
 
       {/* ── 3. VOICE LINE CHANNEL (Telephony / DialNexa) ── */}
-      <div className="rounded-xl border border-border/40 bg-muted/20 p-4">
+      <div className="rounded-xl border border-border/60 bg-card/50 p-4 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
@@ -440,20 +442,40 @@ export function ChannelIntegrationsManager({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h4 className="text-sm font-semibold text-foreground">AI Voice Screening Line</h4>
+                <h4 className="text-sm font-semibold text-foreground">
+                  AI Voice Screening Line (DialNexa)
+                </h4>
                 <Badge variant="outline" className="text-muted-foreground gap-1 text-[11px]">
-                  ScalePods Managed Telephony
+                  BYO Account & Numbers
                 </Badge>
               </div>
               <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-                Outbound AI qualification calls are routed through ScalePods high-reputation
-                telephony line (
-                <strong className="text-foreground">{integrations.fallbacks.voice}</strong>). Caller
-                ID verification is configurable per campaign in the campaign wizard.
+                Connect your DialNexa workspace, purchase Plivo phone numbers, or link an external
+                SIP trunk here (fallback line:{" "}
+                <strong className="text-foreground">{integrations.fallbacks.voice}</strong>).
+                Dedicated AI agents are created and assigned a number during campaign creation.
               </p>
             </div>
           </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1.5 text-xs"
+              onClick={() => setShowVoiceSetup((prev) => !prev)}
+            >
+              {showVoiceSetup ? "Hide DialNexa Setup" : "Configure DialNexa & Numbers"}
+            </Button>
+          </div>
         </div>
+
+        {showVoiceSetup && (
+          <div className="border-t border-border/50 pt-4">
+            <DialnexaTelephonySettings accessToken={accessToken} />
+          </div>
+        )}
       </div>
 
       <div className="rounded-lg bg-muted/30 border border-border/40 p-3 text-xs text-muted-foreground flex items-center gap-2">

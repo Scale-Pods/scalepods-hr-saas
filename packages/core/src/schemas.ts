@@ -149,6 +149,7 @@ export const dialnexaVoiceConfigSchema = z
     // Discussion Topics & Call Type
     topics: z.array(z.object({ id: z.string(), text: z.string() })).optional(),
     call_type_id: z.string().optional(),
+    phone_number_row_id: z.string().optional(),
 
     // Post-Call Extraction Scorecard
     post_call_analysis: z.array(dialnexaPostCallFieldSchema).optional(),

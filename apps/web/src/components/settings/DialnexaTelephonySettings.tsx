@@ -1,0 +1,717 @@
+"use client";
+
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  Server,
+  ShieldCheck,
+  ShoppingCart,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { showErrorToast, showToast } from "@/components/shared/TierLimitToast";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+export interface TelephonyPhoneNumber {
+  id: string;
+  account_id: string;
+  provider: string;
+  phone_number: string;
+  dialnexa_phone_number_id: string;
+  country_iso: string | null;
+  number_type: string | null;
+  source_type: string;
+  status: string;
+  friendly_name: string | null;
+}
+
+interface TelephonyConnection {
+  id: string;
+  provider: string;
+  dialnexa_org_id: string | null;
+  key_hint: string | null;
+  status: string;
+  last_verified_at: string | null;
+}
+
+interface PlivoCandidate {
+  phone_number: string;
+  telephony_provider_id: string;
+  country_iso: string;
+  number_type?: string;
+  monthly_rental_rate?: string;
+  region?: string;
+  voice_enabled?: boolean;
+}
+
+type NumberTab = "existing" | "buy" | "sip";
+
+export function DialnexaTelephonySettings({ accessToken }: { accessToken?: string }) {
+  const [loading, setLoading] = useState(true);
+  const [connected, setConnected] = useState(false);
+  const [connection, setConnection] = useState<TelephonyConnection | null>(null);
+  const [numbers, setNumbers] = useState<TelephonyPhoneNumber[]>([]);
+  const [showGuide, setShowGuide] = useState(true);
+  const [showKeyForm, setShowKeyForm] = useState(false);
+
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [connecting, setConnecting] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<NumberTab>("existing");
+
+  // Buy Plivo Number state
+  const [searchCountry, setSearchCountry] = useState("IN");
+  const [searchType, setSearchType] = useState("local");
+  const [searching, setSearching] = useState(false);
+  const [availableNumbers, setAvailableNumbers] = useState<PlivoCandidate[]>([]);
+  const [purchasingPhone, setPurchasingPhone] = useState<string | null>(null);
+
+  // BYO SIP Trunk state
+  const [sipPhone, setSipPhone] = useState("");
+  const [sipUri, setSipUri] = useState("");
+  const [sipAuthMode, setSipAuthMode] = useState<"credentials" | "ip">("credentials");
+  const [sipUser, setSipUser] = useState("");
+  const [sipPass, setSipPass] = useState("");
+  const [sipNickname, setSipNickname] = useState("");
+  const [savingSip, setSavingSip] = useState(false);
+
+  const authHeaders = useCallback((): Record<string, string> => {
+    const h: Record<string, string> = { "Content-Type": "application/json" };
+    if (accessToken) {
+      h.Authorization = `Bearer ${accessToken}`;
+    }
+    return h;
+  }, [accessToken]);
+
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/telephony/status", {
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setConnected(Boolean(data.connected));
+        setConnection(data.connection || null);
+        setNumbers(Array.isArray(data.phone_numbers) ? data.phone_numbers : []);
+        if (!data.connected) {
+          setShowKeyForm(true);
+        }
+      }
+    } catch {
+      // ignore initial load error
+    } finally {
+      setLoading(false);
+    }
+  }, [authHeaders]);
+
+  useEffect(() => {
+    loadStatus();
+  }, [loadStatus]);
+
+  const handleConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!apiKeyInput.trim()) {
+      showErrorToast("Please paste your DialNexa API key.");
+      return;
+    }
+    setConnecting(true);
+    try {
+      const res = await fetch("/api/telephony/connect", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({ api_key: apiKeyInput.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        showErrorToast(data.error || "Failed to verify DialNexa API key.");
+        return;
+      }
+      setApiKeyInput("");
+      setShowKeyForm(false);
+      showToast("DialNexa account connected & encrypted. Existing numbers synced.");
+      await loadStatus();
+    } catch (err) {
+      showErrorToast(err instanceof Error ? err.message : "Connection failed");
+    } finally {
+      setConnecting(false);
+    }
+  };
+
+  const handleSearchNumbers = async () => {
+    setSearching(true);
+    setAvailableNumbers([]);
+    try {
+      const res = await fetch(
+        `/api/telephony/numbers/search?country_iso=${encodeURIComponent(searchCountry)}&type=${encodeURIComponent(searchType)}`,
+        { headers: authHeaders() },
+      );
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        showErrorToast(data.error || "Failed to search Plivo numbers.");
+        return;
+      }
+      const list = Array.isArray(data.numbers)
+        ? data.numbers
+        : Array.isArray(data.objects)
+          ? data.objects
+          : [];
+      setAvailableNumbers(list);
+      if (list.length === 0) {
+        showToast(
+          "No numbers returned for this country/type. Check DialNexa KYC/country settings.",
+        );
+      }
+    } catch (err) {
+      showErrorToast(err instanceof Error ? err.message : "Search failed");
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handlePurchase = async (item: PlivoCandidate) => {
+    setPurchasingPhone(item.phone_number);
+    try {
+      const res = await fetch("/api/telephony/numbers/purchase", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({
+          phone_number: item.phone_number,
+          telephony_provider_id: item.telephony_provider_id,
+          country_iso: item.country_iso || searchCountry,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        showErrorToast(data.error || "Number purchase failed.");
+        return;
+      }
+      showToast(`Purchased ${item.phone_number} successfully!`);
+      await loadStatus();
+      setActiveTab("existing");
+    } catch (err) {
+      showErrorToast(err instanceof Error ? err.message : "Purchase failed");
+    } finally {
+      setPurchasingPhone(null);
+    }
+  };
+
+  const handleAddSipTrunk = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sipPhone.trim() || !sipUri.trim()) {
+      showErrorToast("Phone number (E.164) and SIP Termination URI are required.");
+      return;
+    }
+    setSavingSip(true);
+    try {
+      const res = await fetch("/api/telephony/numbers/sip-trunk", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({
+          phone_number: sipPhone.trim(),
+          termination_uri: sipUri.trim(),
+          auth_mode: sipAuthMode,
+          sip_trunk_username: sipUser.trim(),
+          sip_trunk_password: sipPass.trim(),
+          nickname: sipNickname.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        showErrorToast(data.error || "Failed to connect SIP trunk.");
+        return;
+      }
+      showToast(`BYO SIP number ${sipPhone.trim()} connected!`);
+      setSipPhone("");
+      setSipUri("");
+      setSipUser("");
+      setSipPass("");
+      setSipNickname("");
+      await loadStatus();
+      setActiveTab("existing");
+    } catch (err) {
+      showErrorToast(err instanceof Error ? err.message : "SIP trunk setup failed");
+    } finally {
+      setSavingSip(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center gap-2 py-6 text-sm text-[var(--text-secondary)]">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Loading DialNexa telephony configuration...
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* Manual Account Setup Guide */}
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-4">
+        <button
+          type="button"
+          onClick={() => setShowGuide((prev) => !prev)}
+          className="flex w-full items-center justify-between text-left"
+        >
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
+            <span className="text-sm font-semibold text-[var(--text-primary)]">
+              Manual DialNexa Account Setup Guide (One-Time Onboarding)
+            </span>
+          </div>
+          {showGuide ? (
+            <ChevronUp className="h-4 w-4 text-[var(--text-secondary)]" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-[var(--text-secondary)]" />
+          )}
+        </button>
+
+        {showGuide && (
+          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
+              <div className="text-xs font-semibold text-[var(--accent)]">
+                Step 1 · Create Account
+              </div>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Sign up for your own workspace on the DialNexa Dashboard and verify your business
+                email.
+              </p>
+              <a
+                href="https://app.dialnexa.com"
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline"
+              >
+                Open DialNexa <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+            <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
+              <div className="text-xs font-semibold text-[var(--accent)]">
+                Step 2 · Wallet & Countries
+              </div>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Add billing credits to your DialNexa wallet and enable outbound calling for your
+                target countries (e.g. India, US).
+              </p>
+            </div>
+            <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
+              <div className="text-xs font-semibold text-[var(--accent)]">
+                Step 3 · KYC Compliance
+              </div>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                For purchasing new Plivo numbers (especially +91 India), submit Business KYC &
+                address proof in DialNexa first.
+              </p>
+            </div>
+            <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
+              <div className="text-xs font-semibold text-[var(--accent)]">
+                Step 4 · Copy API Key
+              </div>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                In DialNexa Dashboard go to <strong>Settings → API Keys</strong>, generate a key,
+                and paste it below. It is encrypted with AES-256-GCM.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* API Key Connection Card */}
+      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <KeyRound className="h-4 w-4 text-[var(--accent)]" />
+            <div>
+              <div className="flex items-center gap-2">
+                <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+                  DialNexa API Credentials
+                </h4>
+                {connected ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">
+                    <CheckCircle2 className="h-3 w-3" /> Connected
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-400">
+                    Not Connected
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                {connected && connection?.key_hint
+                  ? `Encrypted key stored (${connection.key_hint}). All DialNexa calls execute securely via n8n.`
+                  : "Paste your DialNexa API key. It is encrypted before storage and never returned to the browser."}
+              </p>
+            </div>
+          </div>
+
+          {connected && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowKeyForm((prev) => !prev)}
+            >
+              {showKeyForm ? "Cancel" : "Update API Key"}
+            </Button>
+          )}
+        </div>
+
+        {(showKeyForm || !connected) && (
+          <form onSubmit={handleConnect} className="mt-3 flex flex-col gap-2 sm:flex-row">
+            <Input
+              type="password"
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              placeholder="Paste DialNexa API key (e.g. rb0665...:7f1d...)"
+              autoComplete="off"
+              className="flex-1"
+            />
+            <Button type="submit" disabled={connecting}>
+              {connecting ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  Verifying & Encrypting...
+                </>
+              ) : (
+                "Verify & Save Key"
+              )}
+            </Button>
+          </form>
+        )}
+      </div>
+
+      {/* Phone Number Provisioning (3 Tabs) */}
+      {connected && (
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant={activeTab === "existing" ? "default" : "ghost"}
+                onClick={() => setActiveTab("existing")}
+              >
+                <Phone className="mr-1.5 h-3.5 w-3.5" />
+                Existing Numbers ({numbers.length})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activeTab === "buy" ? "default" : "ghost"}
+                onClick={() => setActiveTab("buy")}
+              >
+                <ShoppingCart className="mr-1.5 h-3.5 w-3.5" />
+                Buy Plivo Number
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activeTab === "sip" ? "default" : "ghost"}
+                onClick={() => setActiveTab("sip")}
+              >
+                <Server className="mr-1.5 h-3.5 w-3.5" />
+                Use Another Provider (BYO SIP)
+              </Button>
+            </div>
+
+            <Button type="button" variant="outline" size="sm" onClick={loadStatus}>
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              Refresh
+            </Button>
+          </div>
+
+          {/* Tab 1: Existing Numbers */}
+          {activeTab === "existing" && (
+            <div className="mt-4 space-y-2">
+              {numbers.length === 0 ? (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  No phone numbers found in your connected DialNexa workspace yet. Buy a Plivo
+                  number or connect an external SIP trunk using the tabs above.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
+                  {numbers.map((num) => (
+                    <div
+                      key={num.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                    >
+                      <div>
+                        <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
+                          {num.phone_number}
+                        </span>
+                        {num.friendly_name && (
+                          <span className="ml-2 text-[var(--text-secondary)]">
+                            ({num.friendly_name})
+                          </span>
+                        )}
+                        <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                          ID: {num.dialnexa_phone_number_id} · Source: {num.source_type} ·{" "}
+                          {num.country_iso || "Global"}
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">
+                        {num.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab 2: Buy Plivo Number */}
+          {activeTab === "buy" && (
+            <div className="mt-4 space-y-4">
+              <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                Ensure your DialNexa wallet has sufficient credits and Business KYC is approved for
+                the selected country before purchasing.
+              </div>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <div>
+                  <label
+                    htmlFor="dialnexa-search-country"
+                    className="mb-1 block text-xs text-[var(--text-secondary)]"
+                  >
+                    Country ISO
+                  </label>
+                  <select
+                    id="dialnexa-search-country"
+                    value={searchCountry}
+                    onChange={(e) => setSearchCountry(e.target.value)}
+                    className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface-1)] px-3 text-sm text-[var(--text-primary)]"
+                  >
+                    <option value="IN">India (IN)</option>
+                    <option value="US">United States (US)</option>
+                    <option value="GB">United Kingdom (GB)</option>
+                    <option value="AE">UAE (AE)</option>
+                    <option value="SG">Singapore (SG)</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="dialnexa-search-type"
+                    className="mb-1 block text-xs text-[var(--text-secondary)]"
+                  >
+                    Number Type
+                  </label>
+                  <select
+                    id="dialnexa-search-type"
+                    value={searchType}
+                    onChange={(e) => setSearchType(e.target.value)}
+                    className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface-1)] px-3 text-sm text-[var(--text-primary)]"
+                  >
+                    <option value="local">Local</option>
+                    <option value="tollfree">Toll-Free</option>
+                  </select>
+                </div>
+                <Button type="button" onClick={handleSearchNumbers} disabled={searching}>
+                  {searching ? (
+                    <>
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      Searching...
+                    </>
+                  ) : (
+                    <>
+                      <Search className="mr-1.5 h-3.5 w-3.5" />
+                      Search Available Numbers
+                    </>
+                  )}
+                </Button>
+              </div>
+
+              {availableNumbers.length > 0 && (
+                <div className="divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
+                  {availableNumbers.map((item) => (
+                    <div
+                      key={item.phone_number}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+                    >
+                      <div>
+                        <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
+                          {item.phone_number}
+                        </span>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                          {item.region || item.country_iso} · {item.number_type || searchType}
+                          {item.monthly_rental_rate ? ` · $${item.monthly_rental_rate}/mo` : ""}
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={purchasingPhone === item.phone_number}
+                        onClick={() => handlePurchase(item)}
+                      >
+                        {purchasingPhone === item.phone_number ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          "Buy Number"
+                        )}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Tab 3: BYO SIP Trunk (Another Provider) */}
+          {activeTab === "sip" && (
+            <div className="mt-4 space-y-4">
+              <div className="rounded-md border border-[var(--border)] bg-[var(--surface-1)] p-3 text-xs text-[var(--text-secondary)]">
+                <p className="font-semibold text-[var(--text-primary)]">
+                  How to Connect Twilio, Exotel, Telnyx, Plivo, or Any SIP Provider:
+                </p>
+                <ol className="mt-1.5 list-inside list-decimal space-y-1">
+                  <li>
+                    In your telephony provider dashboard, create an{" "}
+                    <strong>Outbound Elastic SIP Trunk</strong> and copy its{" "}
+                    <strong>Termination SIP URI</strong> (e.g. <code>mytrunk.pstn.twilio.com</code>
+                    ).
+                  </li>
+                  <li>
+                    Configure authentication on your provider: create a{" "}
+                    <strong>SIP Username & Password</strong> (recommended) or whitelist
+                    DialNexa&apos;s SIP signaling IPs.
+                  </li>
+                  <li>
+                    Ensure your purchased Caller ID / DID number (in E.164 format, e.g.{" "}
+                    <code>+14155551234</code>) is attached to that trunk for outbound calls.
+                  </li>
+                  <li>
+                    Enter those details below to register the number inside your DialNexa workspace.
+                  </li>
+                </ol>
+              </div>
+
+              <form onSubmit={handleAddSipTrunk} className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="dialnexa-sip-phone"
+                    className="mb-1 block text-xs text-[var(--text-secondary)]"
+                  >
+                    Phone Number (E.164) *
+                  </label>
+                  <Input
+                    id="dialnexa-sip-phone"
+                    value={sipPhone}
+                    onChange={(e) => setSipPhone(e.target.value)}
+                    placeholder="+14155551234"
+                    required
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="dialnexa-sip-uri"
+                    className="mb-1 block text-xs text-[var(--text-secondary)]"
+                  >
+                    Termination SIP URI *
+                  </label>
+                  <Input
+                    id="dialnexa-sip-uri"
+                    value={sipUri}
+                    onChange={(e) => setSipUri(e.target.value)}
+                    placeholder="your-trunk.pstn.twilio.com"
+                    required
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="dialnexa-sip-auth-mode"
+                    className="mb-1 block text-xs text-[var(--text-secondary)]"
+                  >
+                    Auth Mode
+                  </label>
+                  <select
+                    id="dialnexa-sip-auth-mode"
+                    value={sipAuthMode}
+                    onChange={(e) => setSipAuthMode(e.target.value === "ip" ? "ip" : "credentials")}
+                    className="h-9 w-full rounded-md border border-[var(--border)] bg-[var(--surface-1)] px-3 text-sm text-[var(--text-primary)]"
+                  >
+                    <option value="credentials">Username & Password</option>
+                    <option value="ip">IP Whitelisting</option>
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="dialnexa-sip-nickname"
+                    className="mb-1 block text-xs text-[var(--text-secondary)]"
+                  >
+                    Nickname (optional)
+                  </label>
+                  <Input
+                    id="dialnexa-sip-nickname"
+                    value={sipNickname}
+                    onChange={(e) => setSipNickname(e.target.value)}
+                    placeholder="Twilio US Recruiting"
+                  />
+                </div>
+
+                {sipAuthMode === "credentials" && (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="dialnexa-sip-username"
+                        className="mb-1 block text-xs text-[var(--text-secondary)]"
+                      >
+                        SIP Trunk Username *
+                      </label>
+                      <Input
+                        id="dialnexa-sip-username"
+                        value={sipUser}
+                        onChange={(e) => setSipUser(e.target.value)}
+                        placeholder="sip_username"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="dialnexa-sip-password"
+                        className="mb-1 block text-xs text-[var(--text-secondary)]"
+                      >
+                        SIP Trunk Password *
+                      </label>
+                      <Input
+                        id="dialnexa-sip-password"
+                        type="password"
+                        value={sipPass}
+                        onChange={(e) => setSipPass(e.target.value)}
+                        placeholder="••••••••"
+                        required
+                      />
+                    </div>
+                  </>
+                )}
+
+                <div className="sm:col-span-2">
+                  <Button type="submit" disabled={savingSip}>
+                    {savingSip ? (
+                      <>
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        Connecting SIP Trunk...
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="mr-1.5 h-3.5 w-3.5" />
+                        Connect BYO SIP Number
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1595,6 +1595,9 @@ export default function CandidateProfilePage() {
               retention_purge_at: null,
               voice_call_config: null,
               cadence_config: null,
+              dialnexa_agent_id: null,
+              dialnexa_agent_version: null,
+              phone_number_id: null,
             }
           }
           recruiterEmail={account?.email || ""}

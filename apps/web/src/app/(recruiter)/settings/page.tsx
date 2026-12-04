@@ -813,7 +813,7 @@ function SettingsPageInner() {
 
       <SectionCard
         title="Channel Identities & Integrations"
-        subtitle="Manage your sending email (Google OAuth2) and WhatsApp Business number, with automatic ScalePods platform fallbacks."
+        subtitle="Manage your sending email (Google OAuth2), WhatsApp Business number, and DialNexa AI voice account & phone numbers, with automatic ScalePods platform fallbacks."
       >
         <ChannelIntegrationsManager accountId={account?.id} accessToken={session?.access_token} />
       </SectionCard>

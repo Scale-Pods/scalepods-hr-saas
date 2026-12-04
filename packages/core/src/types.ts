@@ -50,6 +50,7 @@ export interface DialnexaVoiceConfig {
   from_number?: string;
   caller_id?: string;
   phone_number_id?: string;
+  phone_number_row_id?: string;
   call_type_id?: string;
   topics?: VoiceCallTopic[];
 

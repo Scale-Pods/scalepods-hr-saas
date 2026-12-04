@@ -136,6 +136,9 @@ export type Database = {
           retention_days_snapshot: number | null;
           retention_remaining_seconds: number | null;
           retention_purge_at: string | null;
+          dialnexa_agent_id: string | null;
+          dialnexa_agent_version: number | null;
+          phone_number_id: string | null;
           created_at: string;
         };
         Insert: {
@@ -158,6 +161,9 @@ export type Database = {
           salary_period?: string | null;
           closed_at?: string | null;
           retention_days_snapshot?: number | null;
+          dialnexa_agent_id?: string | null;
+          dialnexa_agent_version?: number | null;
+          phone_number_id?: string | null;
           retention_remaining_seconds?: number | null;
           retention_purge_at?: string | null;
         };
@@ -943,6 +949,54 @@ export type Database = {
         };
         Insert: Partial<Database["public"]["Tables"]["tier_limits"]["Row"]> & { id: string };
         Update: Partial<Database["public"]["Tables"]["tier_limits"]["Row"]>;
+        Relationships: [];
+      };
+      telephony_connections: {
+        Row: {
+          account_id: string;
+          dialnexa_org_id: string | null;
+          key_hint: string | null;
+          kyc_confirmed: boolean;
+          status: "connected" | "disconnected" | "error";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          account_id: string;
+          dialnexa_org_id?: string | null;
+          key_hint?: string | null;
+          kyc_confirmed?: boolean;
+          status?: "connected" | "disconnected" | "error";
+        };
+        Update: Partial<Database["public"]["Tables"]["telephony_connections"]["Insert"]>;
+        Relationships: [];
+      };
+      phone_numbers: {
+        Row: {
+          id: string;
+          account_id: string;
+          dialnexa_phone_number_id: string;
+          phone_number: string;
+          country_iso: string;
+          source_type: "workspace_existing" | "purchased_plivo" | "sip_trunk";
+          provider: string | null;
+          monthly_cost_cents: number | null;
+          status: "pending" | "active" | "released";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          account_id: string;
+          dialnexa_phone_number_id: string;
+          phone_number: string;
+          country_iso?: string;
+          source_type: "workspace_existing" | "purchased_plivo" | "sip_trunk";
+          provider?: string | null;
+          monthly_cost_cents?: number | null;
+          status?: "pending" | "active" | "released";
+        };
+        Update: Partial<Database["public"]["Tables"]["phone_numbers"]["Insert"]>;
         Relationships: [];
       };
     };
