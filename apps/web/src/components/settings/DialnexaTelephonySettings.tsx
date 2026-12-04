@@ -17,6 +17,16 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { showErrorToast, showToast } from "@/components/shared/TierLimitToast";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -59,24 +69,50 @@ interface PlivoCandidate {
   monthly_rental_rate?: string | number;
   monthlyRentalRate?: string | number;
   rate?: string | number;
+  currency?: string;
+  city?: string;
   region?: string;
+  restriction_text?: string;
   voice_enabled?: boolean;
 }
 
+const COUNTRY_REGIONS: Record<string, string[]> = {
+  IN: ["Bangalore", "Mumbai"],
+  US: [
+    "California",
+    "New York",
+    "Texas",
+    "Florida",
+    "Illinois",
+    "Washington",
+    "Georgia",
+    "Arizona",
+    "Colorado",
+    "Nevada",
+    "North Carolina",
+    "Michigan",
+    "Ohio",
+    "Pennsylvania",
+  ],
+};
+
 function getCandidatePhone(item: PlivoCandidate): string {
-  return String(
+  const raw = String(
     item.phone_number || item.phoneNumber || item.number || item.did || item.msisdn || "",
   ).trim();
+  if (!raw) return "";
+  return raw.startsWith("+") ? raw : `+${raw}`;
 }
 
-const USD_TO_INR_RATE = 85;
+const DIALNEXA_USD_TO_INR_RATE = 120;
 
-function formatMonthlyRateInr(rate?: string | number): string | null {
+function formatMonthlyRateInr(rate?: string | number, currency?: string): string | null {
   if (rate === undefined || rate === null || rate === "") return null;
-  const usd = Number(rate);
-  if (!Number.isFinite(usd) || usd <= 0) return null;
-  const inr = usd * USD_TO_INR_RATE;
-  return `₹${inr.toLocaleString("en-IN", { maximumFractionDigits: 2 })}/mo`;
+  const num = Number(rate);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const isAlreadyInr = String(currency || "").toUpperCase() === "INR";
+  const inr = isAlreadyInr ? num : num * DIALNEXA_USD_TO_INR_RATE;
+  return `₹${inr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /mo`;
 }
 
 type NumberTab = "existing" | "buy" | "sip";
@@ -96,9 +132,10 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
 
   // Buy Plivo Number state
   const [searchCountry, setSearchCountry] = useState("IN");
-  const [searchType, setSearchType] = useState("local");
+  const [searchRegion, setSearchRegion] = useState("");
   const [searching, setSearching] = useState(false);
   const [availableNumbers, setAvailableNumbers] = useState<PlivoCandidate[]>([]);
+  const [confirmPurchaseItem, setConfirmPurchaseItem] = useState<PlivoCandidate | null>(null);
   const [purchasingPhone, setPurchasingPhone] = useState<string | null>(null);
 
   // BYO SIP Trunk state
@@ -177,10 +214,16 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
     setSearching(true);
     setAvailableNumbers([]);
     try {
-      const res = await fetch(
-        `/api/telephony/numbers/search?country_iso=${encodeURIComponent(searchCountry)}&type=${encodeURIComponent(searchType)}`,
-        { headers: authHeaders() },
-      );
+      const params = new URLSearchParams({
+        country_iso: searchCountry,
+        type: "local",
+      });
+      if (searchRegion) {
+        params.set("region", searchRegion);
+      }
+      const res = await fetch(`/api/telephony/numbers/search?${params.toString()}`, {
+        headers: authHeaders(),
+      });
       const data = await res.json();
       if (!res.ok || data.error) {
         showErrorToast(data.error || "Failed to search Plivo numbers.");
@@ -524,31 +567,35 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                   <select
                     id="dialnexa-search-country"
                     value={searchCountry}
-                    onChange={(e) => setSearchCountry(e.target.value)}
+                    onChange={(e) => {
+                      setSearchCountry(e.target.value);
+                      setSearchRegion("");
+                    }}
                     className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface-1)] px-3 text-sm text-[var(--text-primary)]"
                   >
                     <option value="IN">India (IN)</option>
                     <option value="US">United States (US)</option>
-                    <option value="GB">United Kingdom (GB)</option>
-                    <option value="AE">UAE (AE)</option>
-                    <option value="SG">Singapore (SG)</option>
                   </select>
                 </div>
                 <div>
                   <label
-                    htmlFor="dialnexa-search-type"
+                    htmlFor="dialnexa-search-region"
                     className="mb-1 block text-xs text-[var(--text-secondary)]"
                   >
-                    Number Type
+                    Region
                   </label>
                   <select
-                    id="dialnexa-search-type"
-                    value={searchType}
-                    onChange={(e) => setSearchType(e.target.value)}
+                    id="dialnexa-search-region"
+                    value={searchRegion}
+                    onChange={(e) => setSearchRegion(e.target.value)}
                     className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface-1)] px-3 text-sm text-[var(--text-primary)]"
                   >
-                    <option value="local">Local</option>
-                    <option value="tollfree">Toll-Free</option>
+                    <option value="">All Regions</option>
+                    {(COUNTRY_REGIONS[searchCountry] || []).map((reg) => (
+                      <option key={reg} value={reg}>
+                        {reg}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <Button type="button" onClick={handleSearchNumbers} disabled={searching}>
@@ -567,42 +614,72 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
               </div>
 
               {availableNumbers.length > 0 && (
-                <div className="divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
-                  {availableNumbers.map((item, idx) => {
-                    const phoneNum = getCandidatePhone(item);
-                    const rateInr = formatMonthlyRateInr(
-                      item.monthly_rental_rate ?? item.monthlyRentalRate ?? item.rate,
-                    );
-                    return (
-                      <div
-                        key={phoneNum || `cand-${idx}`}
-                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
-                      >
-                        <div>
-                          <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-                            {phoneNum || "Unknown number"}
-                          </span>
-                          <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                            {item.region || item.country_iso || item.countryISO || item.country} ·{" "}
-                            {item.number_type || item.numberType || item.type || searchType}
-                            {rateInr ? ` · ${rateInr}` : ""}
-                          </div>
-                        </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={purchasingPhone === phoneNum}
-                          onClick={() => handlePurchase(item)}
-                        >
-                          {purchasingPhone === phoneNum ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            "Buy Number"
-                          )}
-                        </Button>
-                      </div>
-                    );
-                  })}
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-[var(--text-primary)]">
+                    Select a Number
+                  </div>
+                  <div className="max-h-72 overflow-y-auto rounded-md border border-[var(--border)]">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead className="sticky top-0 border-b border-[var(--border)] bg-[var(--surface-1)] text-[11px] font-medium text-[var(--text-secondary)]">
+                        <tr>
+                          <th className="px-3 py-2">Number</th>
+                          <th className="px-3 py-2">Region</th>
+                          <th className="px-3 py-2 text-right">Monthly Rate</th>
+                          <th className="px-3 py-2 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {availableNumbers.map((item, idx) => {
+                          const phoneNum = getCandidatePhone(item);
+                          const regionLabel =
+                            item.city ||
+                            item.region ||
+                            item.country_iso ||
+                            item.countryISO ||
+                            item.country ||
+                            "-";
+                          const rateInr =
+                            formatMonthlyRateInr(
+                              item.monthly_rental_rate ?? item.monthlyRentalRate ?? item.rate,
+                              item.currency,
+                            ) || "-";
+                          return (
+                            <tr
+                              key={phoneNum || `cand-${idx}`}
+                              className="hover:bg-[var(--surface-1)]/60"
+                            >
+                              <td className="px-3 py-2.5 font-mono text-sm font-semibold text-[var(--text-primary)]">
+                                {phoneNum || "Unknown"}
+                              </td>
+                              <td className="px-3 py-2.5 text-[var(--text-secondary)]">
+                                {regionLabel}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-medium text-[var(--text-primary)]">
+                                {rateInr}
+                              </td>
+                              <td className="px-3 py-2.5 text-right">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={purchasingPhone === phoneNum}
+                                  onClick={() => setConfirmPurchaseItem(item)}
+                                >
+                                  {purchasingPhone === phoneNum ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    "Buy Number"
+                                  )}
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Monthly charges apply based on the selected number.
+                  </p>
                 </div>
               )}
             </div>
@@ -756,6 +833,77 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
           )}
         </div>
       )}
+
+      {/* Purchase Confirmation AlertDialog */}
+      <AlertDialog
+        open={Boolean(confirmPurchaseItem)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmPurchaseItem(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Confirm Phone Number Purchase</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm text-muted-foreground">
+                <p>
+                  You are about to purchase{" "}
+                  <strong className="font-mono text-foreground">
+                    {confirmPurchaseItem ? getCandidatePhone(confirmPurchaseItem) : ""}
+                  </strong>
+                  {confirmPurchaseItem?.city || confirmPurchaseItem?.region
+                    ? ` (${[confirmPurchaseItem.city, confirmPurchaseItem.region].filter(Boolean).join(", ")})`
+                    : ""}
+                  .
+                </p>
+                {confirmPurchaseItem?.restriction_text && (
+                  <p className="rounded-md border border-[var(--border)] bg-[var(--surface-1)] p-2.5 text-xs text-[var(--text-secondary)]">
+                    {confirmPurchaseItem.restriction_text}
+                  </p>
+                )}
+                {confirmPurchaseItem &&
+                  formatMonthlyRateInr(
+                    confirmPurchaseItem.monthly_rental_rate ??
+                      confirmPurchaseItem.monthlyRentalRate ??
+                      confirmPurchaseItem.rate,
+                    confirmPurchaseItem.currency,
+                  ) && (
+                    <p>
+                      Monthly recurring charge:{" "}
+                      <strong className="text-foreground">
+                        {formatMonthlyRateInr(
+                          confirmPurchaseItem.monthly_rental_rate ??
+                            confirmPurchaseItem.monthlyRentalRate ??
+                            confirmPurchaseItem.rate,
+                          confirmPurchaseItem.currency,
+                        )}
+                      </strong>
+                    </p>
+                  )}
+                <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                  This action immediately charges your DialNexa wallet and provisions the number in
+                  your workspace. Make sure your DialNexa wallet has sufficient balance and Business
+                  KYC is approved for this country.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (confirmPurchaseItem) {
+                  const target = confirmPurchaseItem;
+                  setConfirmPurchaseItem(null);
+                  void handlePurchase(target);
+                }
+              }}
+            >
+              Confirm &amp; Purchase
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
