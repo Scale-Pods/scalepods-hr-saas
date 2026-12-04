@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
 import { isProtectedPath } from "@/lib/auth-paths";
+import { shouldBlockCsrfRequest } from "@/lib/csrf-guard";
 
 /**
  * Refreshes the Supabase session cookie on every request (so Server Components
@@ -9,9 +10,15 @@ import { isProtectedPath } from "@/lib/auth-paths";
  * routes to /auth with a `next` hint.
  */
 export async function middleware(request: NextRequest) {
+  const env = getEnv();
+  const canonicalOrigin = new URL(env.NEXT_PUBLIC_FRONTEND_URL).origin;
+  const csrfCheck = shouldBlockCsrfRequest(request, canonicalOrigin);
+  if (csrfCheck.blocked) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   let response = NextResponse.next({ request });
 
-  const env = getEnv();
   const supabase = createServerClient(
     env.NEXT_PUBLIC_SUPABASE_URL,
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY,

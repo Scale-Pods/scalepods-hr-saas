@@ -142,6 +142,7 @@ export async function getOrCreateSubscriptionPlan(tier: SubscriptionTier): Promi
       description: `${planInfo.description} - ${formattedPrice}/mo`,
     },
     notes: {
+      app: "hr_saas",
       tier,
       platform: "scalepods",
       amount_formatted: formattedPrice,

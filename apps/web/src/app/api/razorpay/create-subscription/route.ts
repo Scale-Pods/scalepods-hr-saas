@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
           name: userName,
           email: userEmail,
           fail_existing: 0,
-          notes: { account_id: account.id },
+          notes: { app: "hr_saas", account_id: account.id },
         });
         customerId = customer.id;
 
@@ -127,6 +127,7 @@ export async function POST(req: NextRequest) {
       quantity: 1,
       customer_notify: 1,
       notes: {
+        app: "hr_saas",
         account_id: account.id,
         tier,
       },

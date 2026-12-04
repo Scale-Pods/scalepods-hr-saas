@@ -46,6 +46,14 @@ export async function POST(req: NextRequest) {
       payload.payload?.payment?.entity?.subscription_id ||
       payload.payload?.subscription_id;
 
+    const appFromNotes =
+      subscriptionEntity?.notes?.app || payload.payload?.payment?.entity?.notes?.app;
+
+    if (appFromNotes !== "hr_saas") {
+      console.log(`[Razorpay Webhook] Ignoring non-HR event (${event}) for app:`, appFromNotes);
+      return NextResponse.json({ received: true, ignored: true });
+    }
+
     const accountIdFromNotes = subscriptionEntity?.notes?.account_id;
     const tierFromNotes = subscriptionEntity?.notes?.tier;
 
