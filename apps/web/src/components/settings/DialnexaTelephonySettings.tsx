@@ -132,9 +132,10 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
 
   // Buy Plivo Number state
   const [searchCountry, setSearchCountry] = useState("IN");
-  const [searchRegion, setSearchRegion] = useState("");
+  const [searchRegion, setSearchRegion] = useState("Bangalore");
   const [searching, setSearching] = useState(false);
   const [availableNumbers, setAvailableNumbers] = useState<PlivoCandidate[]>([]);
+  const [dialnexaRateInr, setDialnexaRateInr] = useState<number | null>(null);
   const [confirmPurchaseItem, setConfirmPurchaseItem] = useState<PlivoCandidate | null>(null);
   const [purchasingPhone, setPurchasingPhone] = useState<string | null>(null);
 
@@ -239,6 +240,12 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
               ? data
               : [];
       setAvailableNumbers(list);
+      setDialnexaRateInr(
+        typeof data.dialnexa_monthly_rate_inr === "number" &&
+          Number.isFinite(data.dialnexa_monthly_rate_inr)
+          ? data.dialnexa_monthly_rate_inr
+          : null,
+      );
       if (list.length === 0) {
         showToast(
           "No numbers returned for this country/type. Check DialNexa KYC/country settings.",
@@ -388,8 +395,8 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                 Step 3 · KYC Compliance
               </div>
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                For purchasing new Plivo numbers (especially +91 India), submit Business KYC &
-                address proof in DialNexa first.
+                For purchasing new Plivo numbers (especially +91 India), submit Business KYC in
+                DialNexa and have DialNexa support map your Plivo compliance ID first.
               </p>
             </div>
             <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
@@ -568,8 +575,9 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                     id="dialnexa-search-country"
                     value={searchCountry}
                     onChange={(e) => {
-                      setSearchCountry(e.target.value);
-                      setSearchRegion("");
+                      const nextCountry = e.target.value;
+                      setSearchCountry(nextCountry);
+                      setSearchRegion(COUNTRY_REGIONS[nextCountry]?.[0] || "");
                     }}
                     className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface-1)] px-3 text-sm text-[var(--text-primary)]"
                   >
@@ -590,7 +598,6 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                     onChange={(e) => setSearchRegion(e.target.value)}
                     className="h-9 rounded-md border border-[var(--border)] bg-[var(--surface-1)] px-3 text-sm text-[var(--text-primary)]"
                   >
-                    <option value="">All Regions</option>
                     {(COUNTRY_REGIONS[searchCountry] || []).map((reg) => (
                       <option key={reg} value={reg}>
                         {reg}
@@ -639,10 +646,12 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                             item.country ||
                             "-";
                           const rateInr =
-                            formatMonthlyRateInr(
-                              item.monthly_rental_rate ?? item.monthlyRentalRate ?? item.rate,
-                              item.currency,
-                            ) || "-";
+                            dialnexaRateInr !== null
+                              ? `₹${dialnexaRateInr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /mo`
+                              : formatMonthlyRateInr(
+                                  item.monthly_rental_rate ?? item.monthlyRentalRate ?? item.rate,
+                                  item.currency,
+                                ) || "-";
                           return (
                             <tr
                               key={phoneNum || `cand-${idx}`}
@@ -862,21 +871,24 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                   </p>
                 )}
                 {confirmPurchaseItem &&
-                  formatMonthlyRateInr(
-                    confirmPurchaseItem.monthly_rental_rate ??
-                      confirmPurchaseItem.monthlyRentalRate ??
-                      confirmPurchaseItem.rate,
-                    confirmPurchaseItem.currency,
-                  ) && (
+                  (dialnexaRateInr !== null ||
+                    formatMonthlyRateInr(
+                      confirmPurchaseItem.monthly_rental_rate ??
+                        confirmPurchaseItem.monthlyRentalRate ??
+                        confirmPurchaseItem.rate,
+                      confirmPurchaseItem.currency,
+                    )) && (
                     <p>
                       Monthly recurring charge:{" "}
                       <strong className="text-foreground">
-                        {formatMonthlyRateInr(
-                          confirmPurchaseItem.monthly_rental_rate ??
-                            confirmPurchaseItem.monthlyRentalRate ??
-                            confirmPurchaseItem.rate,
-                          confirmPurchaseItem.currency,
-                        )}
+                        {dialnexaRateInr !== null
+                          ? `₹${dialnexaRateInr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} /mo`
+                          : formatMonthlyRateInr(
+                              confirmPurchaseItem.monthly_rental_rate ??
+                                confirmPurchaseItem.monthlyRentalRate ??
+                                confirmPurchaseItem.rate,
+                              confirmPurchaseItem.currency,
+                            )}
                       </strong>
                     </p>
                   )}
