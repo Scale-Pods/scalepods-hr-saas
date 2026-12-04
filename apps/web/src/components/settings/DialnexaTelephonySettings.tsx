@@ -127,6 +127,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
 
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [syncingNumbers, setSyncingNumbers] = useState(false);
 
   const [activeTab, setActiveTab] = useState<NumberTab>("existing");
 
@@ -211,6 +212,28 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
     }
   };
 
+  const handleSyncNumbers = async () => {
+    setSyncingNumbers(true);
+    try {
+      const res = await fetch("/api/telephony/numbers/sync", {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        showErrorToast(data.error || "Failed to sync numbers from DialNexa.");
+        return;
+      }
+      await loadStatus();
+      showToast("Synced workspace phone numbers from DialNexa.");
+    } catch (err) {
+      showErrorToast(err instanceof Error ? err.message : "Sync failed");
+    } finally {
+      setSyncingNumbers(false);
+    }
+  };
+
   const handleSearchNumbers = async () => {
     setSearching(true);
     setAvailableNumbers([]);
@@ -266,6 +289,8 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
     }
     setPurchasingPhone(phoneNum);
     try {
+      const rawIso = String(item.country_iso || item.countryISO || "").trim();
+      const countryIso = /^[A-Za-z]{2}$/.test(rawIso) ? rawIso.toUpperCase() : searchCountry;
       const res = await fetch("/api/telephony/numbers/purchase", {
         method: "POST",
         headers: authHeaders(),
@@ -273,7 +298,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
           phone_number: phoneNum,
           telephony_provider_id:
             item.telephony_provider_id || item.telephonyProviderId || "mh00mke5j83neo",
-          country_iso: item.country_iso || item.countryISO || item.country || searchCountry,
+          country_iso: countryIso,
         }),
       });
       const data = await res.json();
@@ -510,9 +535,19 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
               </Button>
             </div>
 
-            <Button type="button" variant="outline" size="sm" onClick={loadStatus}>
-              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-              Refresh
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={syncingNumbers}
+              onClick={handleSyncNumbers}
+            >
+              {syncingNumbers ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              Sync from DialNexa
             </Button>
           </div>
 
