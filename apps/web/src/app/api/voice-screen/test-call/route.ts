@@ -8,6 +8,7 @@ import {
   resolveOutboundFromNumber,
   syncDialnexaAgentConfig,
 } from "@/lib/dialnexa";
+import { supabaseServer } from "@/lib/supabase/server";
 
 export async function POST(req: Request) {
   try {
@@ -98,9 +99,33 @@ export async function POST(req: Request) {
         body.from_number ||
         outboundFromNumber,
     );
-    outboundFromNumber = resolvedCaller.fromNumber;
-    if (resolvedCaller.phoneNumberId) {
-      outboundPhoneNumberId = resolvedCaller.phoneNumberId;
+    outboundFromNumber =
+      voice_call_config?.outbound_from_number ||
+      voice_call_config?.from_phone_number ||
+      body.from_phone_number ||
+      body.from_number ||
+      resolvedCaller.fromNumber;
+    outboundPhoneNumberId =
+      body.phone_number_id ||
+      voice_call_config?.phone_number_id ||
+      resolvedCaller.phoneNumberId ||
+      outboundPhoneNumberId;
+
+    let resolvedAccountId =
+      typeof body.account_id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.account_id)
+        ? body.account_id
+        : "";
+    if (!resolvedAccountId) {
+      try {
+        const supabase = await supabaseServer();
+        const { data: userData } = await supabase.auth.getUser();
+        if (userData.user?.id) {
+          resolvedAccountId = userData.user.id;
+        }
+      } catch {
+        // Ignore in unit-test environments without Next.js cookies
+      }
     }
 
     // Try dedicated n8n test webhook (/webhook/voice-screen-test), then legacy /webhook/voice-screen
@@ -146,13 +171,7 @@ export async function POST(req: Request) {
             plan_tier: "enterprise",
             tier: "enterprise",
             is_enterprise: true,
-            account_id:
-              typeof body.account_id === "string" &&
-              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-                body.account_id,
-              )
-                ? body.account_id
-                : "00000000-0000-0000-0000-000000000000",
+            account_id: resolvedAccountId || "00000000-0000-0000-0000-000000000000",
             voice_call_config: {
               ...voice_call_config,
               prompt: promptToUse,

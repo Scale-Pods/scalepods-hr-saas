@@ -468,9 +468,9 @@ export function DialnexaConfigEditor({
           first_message: activeFirstMessage,
           topics: callTypeTopics,
           discussion_topics: callTypeTopics,
-          from_phone_number:
-            value.outbound_from_number || value.from_phone_number || "+912264233051",
-          from_number: value.outbound_from_number || value.from_number || "+912264233051",
+          phone_number_id: value.phone_number_id || undefined,
+          from_phone_number: value.outbound_from_number || value.from_phone_number || undefined,
+          from_number: value.outbound_from_number || value.from_number || undefined,
           voice_call_config: {
             ...value,
             prompt: activePrompt,
@@ -478,12 +478,15 @@ export function DialnexaConfigEditor({
             topics: callTypeTopics,
             call_type_id: selectedCallTypeId,
             job_description: jobDescription || "",
-            outbound_from_number:
-              value.outbound_from_number || value.from_phone_number || "+912264233051",
-            from_phone_number:
-              value.from_phone_number || value.outbound_from_number || "+912264233051",
-            from_number: value.from_number || value.outbound_from_number || "+912264233051",
-            caller_id: value.caller_id || value.outbound_from_number || "+912264233051",
+            ...(value.phone_number_id ? { phone_number_id: value.phone_number_id } : {}),
+            ...(value.outbound_from_number || value.from_phone_number
+              ? {
+                  outbound_from_number: value.outbound_from_number || value.from_phone_number,
+                  from_phone_number: value.from_phone_number || value.outbound_from_number,
+                  from_number: value.from_number || value.outbound_from_number,
+                  caller_id: value.caller_id || value.outbound_from_number,
+                }
+              : {}),
           },
         }),
       });
@@ -802,15 +805,24 @@ export function DialnexaConfigEditor({
 
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 max-h-72 overflow-y-auto pr-1">
               {filteredVoices.map((voice) => {
+                const hasExactVoice = DIALNEXA_VOICES.some((v) => v.id === value.voice);
                 const resolvedSelectedVoiceId =
                   value.voice_id || resolveDialnexaVoiceId(value.voice);
                 const thisVoiceResolvedId = resolveDialnexaVoiceId(voice.id);
-                const isActive =
-                  value.voice === voice.id ||
-                  value.voice_id === voice.id ||
-                  (Boolean(resolvedSelectedVoiceId) &&
-                    Boolean(thisVoiceResolvedId) &&
-                    resolvedSelectedVoiceId === thisVoiceResolvedId);
+                const firstWithSameResolvedId = resolvedSelectedVoiceId
+                  ? DIALNEXA_VOICES.find(
+                      (v) => resolveDialnexaVoiceId(v.id) === resolvedSelectedVoiceId,
+                    )?.id
+                  : undefined;
+                const isActive = hasExactVoice
+                  ? value.voice === voice.id
+                  : value.voice === voice.id ||
+                    value.voice_id === voice.id ||
+                    firstWithSameResolvedId === voice.id ||
+                    (!firstWithSameResolvedId &&
+                      Boolean(resolvedSelectedVoiceId) &&
+                      Boolean(thisVoiceResolvedId) &&
+                      resolvedSelectedVoiceId === thisVoiceResolvedId);
                 const isPlaying = playingVoiceId === voice.id;
                 return (
                   <div
@@ -1069,7 +1081,9 @@ export function DialnexaConfigEditor({
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <span>Dial your phone to hear the AI before going live.</span>
                   <span className="inline-flex items-center gap-1 rounded-md bg-muted/60 border border-border/60 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground font-medium">
-                    From: +91 22 6423 3051
+                    {value.outbound_from_number || value.from_phone_number
+                      ? `From: ${value.outbound_from_number || value.from_phone_number}`
+                      : "No outbound number selected"}
                   </span>
                 </div>
               </div>
