@@ -11,7 +11,7 @@ import {
   Radio,
   Unlink,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DialnexaTelephonySettings } from "@/components/settings/DialnexaTelephonySettings";
 import { Badge } from "@/components/ui/badge";
@@ -47,6 +47,10 @@ export function ChannelIntegrationsManager({
   const [connectingWhatsApp, setConnectingWhatsApp] = useState(false);
   const [disconnectingWhatsApp, setDisconnectingWhatsApp] = useState(false);
   const [showVoiceSetup, setShowVoiceSetup] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<{
+    connected: boolean;
+    numbersCount: number;
+  }>({ connected: false, numbersCount: 0 });
   const [metaConfig, setMetaConfig] = useState<{ app_id?: string; config_id?: string } | null>(
     null,
   );
@@ -66,10 +70,20 @@ export function ChannelIntegrationsManager({
       const headers: Record<string, string> = {};
       if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
-      const res = await fetch("/api/integrations/status", { headers });
+      const [res, voiceRes] = await Promise.all([
+        fetch("/api/integrations/status", { headers }),
+        fetch("/api/telephony/status", { headers }).catch(() => null),
+      ]);
       if (res.ok) {
         const data = await res.json();
         setIntegrations(data);
+      }
+      if (voiceRes?.ok) {
+        const vData = await voiceRes.json();
+        setVoiceStatus({
+          connected: Boolean(vData.connected),
+          numbersCount: Array.isArray(vData.phone_numbers) ? vData.phone_numbers.length : 0,
+        });
       }
     } catch (err) {
       console.warn("[ChannelIntegrations] Failed to load status:", err);
@@ -92,7 +106,11 @@ export function ChannelIntegrationsManager({
     void fetchMetaConfig();
   }, []);
 
+  const didLoadRef = useRef(false);
+
   useEffect(() => {
+    if (didLoadRef.current) return;
+    didLoadRef.current = true;
     void loadStatus();
   }, [loadStatus]);
 
@@ -443,17 +461,32 @@ export function ChannelIntegrationsManager({
             <div>
               <div className="flex items-center gap-2">
                 <h4 className="text-sm font-semibold text-foreground">
-                  AI Voice Screening Line (DialNexa)
+                  AI Voice Calling (DialNexa)
                 </h4>
-                <Badge variant="outline" className="text-muted-foreground gap-1 text-[11px]">
-                  BYO Account & Numbers
-                </Badge>
+                {voiceStatus.connected ? (
+                  <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30 gap-1 text-[11px] font-medium">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Connected
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="text-muted-foreground gap-1 text-[11px]">
+                    Not Connected
+                  </Badge>
+                )}
               </div>
               <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-                Connect your DialNexa workspace, purchase Plivo phone numbers, or link an external
-                SIP trunk here (fallback line:{" "}
-                <strong className="text-foreground">{integrations.fallbacks.voice}</strong>).
-                Dedicated AI agents are created and assigned a number during campaign creation.
+                {voiceStatus.connected ? (
+                  <>
+                    Your DialNexa account is connected ({voiceStatus.numbersCount} phone{" "}
+                    {voiceStatus.numbersCount === 1 ? "number" : "numbers"} ready). You can assign a
+                    number when creating a campaign.
+                  </>
+                ) : (
+                  <>
+                    Connect your DialNexa account to buy or add your own phone numbers for AI voice
+                    calling.
+                  </>
+                )}
               </p>
             </div>
           </div>
@@ -466,14 +499,23 @@ export function ChannelIntegrationsManager({
               className="h-8 gap-1.5 text-xs"
               onClick={() => setShowVoiceSetup((prev) => !prev)}
             >
-              {showVoiceSetup ? "Hide DialNexa Setup" : "Configure DialNexa & Numbers"}
+              {showVoiceSetup
+                ? "Hide Setup"
+                : voiceStatus.connected
+                  ? "Manage Account & Numbers"
+                  : "Connect DialNexa"}
             </Button>
           </div>
         </div>
 
         {showVoiceSetup && (
           <div className="border-t border-border/50 pt-4">
-            <DialnexaTelephonySettings accessToken={accessToken} />
+            <DialnexaTelephonySettings
+              accessToken={accessToken}
+              onStatusChange={(connected, numbersCount) =>
+                setVoiceStatus({ connected, numbersCount })
+              }
+            />
           </div>
         )}
       </div>

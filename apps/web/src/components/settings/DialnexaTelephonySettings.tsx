@@ -15,7 +15,7 @@ import {
   ShieldCheck,
   ShoppingCart,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { showErrorToast, showToast } from "@/components/shared/TierLimitToast";
 import {
   AlertDialog,
@@ -117,7 +117,37 @@ function formatMonthlyRateInr(rate?: string | number, currency?: string): string
 
 type NumberTab = "existing" | "buy" | "sip";
 
-export function DialnexaTelephonySettings({ accessToken }: { accessToken?: string }) {
+function formatNumberSource(sourceType?: string): string {
+  switch (sourceType) {
+    case "purchased_plivo":
+      return "Purchased";
+    case "sip_trunk":
+      return "Custom Provider";
+    case "workspace_existing":
+    default:
+      return "Synced from DialNexa";
+  }
+}
+
+function formatCountryLabel(countryIso?: string | null): string {
+  const val = String(countryIso || "")
+    .trim()
+    .toUpperCase();
+  if (!val) return "Global";
+  if (val === "91" || val === "IN") return "India (+91)";
+  if (val === "1" || val === "US") return "United States (+1)";
+  return /^\d+$/.test(val) ? `+${val}` : val;
+}
+
+export function DialnexaTelephonySettings({
+  accessToken,
+  onStatusChange,
+}: {
+  accessToken?: string;
+  onStatusChange?: (connected: boolean, numbersCount: number) => void;
+}) {
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
   const [connection, setConnection] = useState<TelephonyConnection | null>(null);
@@ -157,59 +187,43 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
     return h;
   }, [accessToken]);
 
-  const loadStatus = useCallback(
-    async (syncWithDialnexa = false) => {
-      setLoading(true);
-      try {
-        const res = await fetch("/api/telephony/status", {
-          headers: authHeaders(),
-        });
-        const data = await res.json();
-        if (res.ok) {
-          const isConnected = Boolean(data.connected);
-          setConnected(isConnected);
-          setConnection(data.connection || null);
-          setNumbers(Array.isArray(data.phone_numbers) ? data.phone_numbers : []);
-          if (!isConnected) {
-            setShowKeyForm(true);
-          } else if (syncWithDialnexa) {
-            try {
-              const syncRes = await fetch("/api/telephony/numbers/sync", {
-                method: "POST",
-                headers: authHeaders(),
-                body: JSON.stringify({}),
-              });
-              if (syncRes.ok) {
-                const refreshed = await fetch("/api/telephony/status", {
-                  headers: authHeaders(),
-                });
-                const refreshedData = await refreshed.json();
-                if (refreshed.ok && Array.isArray(refreshedData.phone_numbers)) {
-                  setNumbers(refreshedData.phone_numbers);
-                }
-              }
-            } catch {
-              // Keep cached Supabase numbers if DialNexa sync fails on background refresh
-            }
-          }
+  const didInitialSyncRef = useRef(false);
+
+  const loadStatus = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/telephony/status", {
+        headers: authHeaders(),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        const isConnected = Boolean(data.connected);
+        const list = Array.isArray(data.phone_numbers) ? data.phone_numbers : [];
+        setConnected(isConnected);
+        setConnection(data.connection || null);
+        setNumbers(list);
+        onStatusChangeRef.current?.(isConnected, list.length);
+        if (!isConnected) {
+          setShowKeyForm(true);
         }
-      } catch {
-        // ignore initial load error
-      } finally {
-        setLoading(false);
       }
-    },
-    [authHeaders],
-  );
+    } catch {
+      // ignore initial load error
+    } finally {
+      setLoading(false);
+    }
+  }, [authHeaders]);
 
   useEffect(() => {
-    void loadStatus(true);
+    if (didInitialSyncRef.current) return;
+    didInitialSyncRef.current = true;
+    void loadStatus();
   }, [loadStatus]);
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!apiKeyInput.trim()) {
-      showErrorToast("Please paste your DialNexa API key.");
+      showErrorToast("Please paste your DialNexa key.");
       return;
     }
     setConnecting(true);
@@ -221,12 +235,12 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
       });
       const data = await res.json();
       if (!res.ok || data.error) {
-        showErrorToast(data.error || "Failed to verify DialNexa API key.");
+        showErrorToast(data.error || "Could not verify your DialNexa key.");
         return;
       }
       setApiKeyInput("");
       setShowKeyForm(false);
-      showToast("DialNexa account connected & encrypted. Existing numbers synced.");
+      showToast("DialNexa account connected and phone numbers updated.");
       await loadStatus();
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : "Connection failed");
@@ -248,8 +262,13 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
         showErrorToast(data.error || "Failed to sync numbers from DialNexa.");
         return;
       }
-      await loadStatus();
-      showToast("Synced workspace phone numbers from DialNexa.");
+      if (Array.isArray(data.numbers)) {
+        setNumbers(data.numbers);
+        onStatusChangeRef.current?.(true, data.numbers.length);
+      } else {
+        await loadStatus();
+      }
+      showToast("Phone numbers refreshed from DialNexa.");
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : "Sync failed");
     } finally {
@@ -273,7 +292,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
       });
       const data = await res.json();
       if (!res.ok || data.error) {
-        showErrorToast(data.error || "Failed to search Plivo numbers.");
+        showErrorToast(data.error || "Could not search available numbers.");
         return;
       }
       const list = Array.isArray(data.numbers)
@@ -293,9 +312,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
           : null,
       );
       if (list.length === 0) {
-        showToast(
-          "No numbers returned for this country/type. Check DialNexa KYC/country settings.",
-        );
+        showToast("No phone numbers are available for this country and region right now.");
       }
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : "Search failed");
@@ -342,7 +359,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
   const handleAddSipTrunk = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sipPhone.trim() || !sipUri.trim()) {
-      showErrorToast("Phone number (E.164) and SIP Termination URI are required.");
+      showErrorToast("Phone number and provider server address are required.");
       return;
     }
     setSavingSip(true);
@@ -361,10 +378,10 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
       });
       const data = await res.json();
       if (!res.ok || data.error) {
-        showErrorToast(data.error || "Failed to connect SIP trunk.");
+        showErrorToast(data.error || "Could not connect your phone number.");
         return;
       }
-      showToast(`BYO SIP number ${sipPhone.trim()} connected!`);
+      showToast(`Phone number ${sipPhone.trim()} connected!`);
       setSipPhone("");
       setSipUri("");
       setSipUser("");
@@ -373,7 +390,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
       await loadStatus();
       setActiveTab("existing");
     } catch (err) {
-      showErrorToast(err instanceof Error ? err.message : "SIP trunk setup failed");
+      showErrorToast(err instanceof Error ? err.message : "Could not connect your phone number.");
     } finally {
       setSavingSip(false);
     }
@@ -400,7 +417,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
             <span className="text-sm font-semibold text-[var(--text-primary)]">
-              Manual DialNexa Account Setup Guide (One-Time Onboarding)
+              DialNexa Account Setup Guide
             </span>
           </div>
           {showGuide ? (
@@ -417,8 +434,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                 Step 1 · Create Account
               </div>
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Sign up for your own workspace on the DialNexa Dashboard and verify your business
-                email.
+                Create your account on DialNexa and verify your email address.
               </p>
               <a
                 href="https://app.dialnexa.com"
@@ -431,29 +447,29 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
             </div>
             <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
               <div className="text-xs font-semibold text-[var(--accent)]">
-                Step 2 · Wallet & Countries
+                Step 2 · Add Credits & Countries
               </div>
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Add billing credits to your DialNexa wallet and enable outbound calling for your
-                target countries (e.g. India, US).
+                Add balance to your DialNexa wallet and enable the countries you want to call (such
+                as India or the US).
               </p>
             </div>
             <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
               <div className="text-xs font-semibold text-[var(--accent)]">
-                Step 3 · KYC Compliance
+                Step 3 · Complete Verification
               </div>
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                For purchasing new Plivo numbers (especially +91 India), submit Business KYC in
-                DialNexa and have DialNexa support map your Plivo compliance ID first.
+                To buy new India (+91) numbers, submit your business verification documents in
+                DialNexa first.
               </p>
             </div>
             <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
               <div className="text-xs font-semibold text-[var(--accent)]">
-                Step 4 · Copy API Key
+                Step 4 · Copy Your Key
               </div>
               <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                In DialNexa Dashboard go to <strong>Settings → API Keys</strong>, generate a key,
-                and paste it below. It is encrypted with AES-256-GCM.
+                In DialNexa, go to <strong>Settings → API Keys</strong>, create a key, and paste it
+                below.
               </p>
             </div>
           </div>
@@ -468,7 +484,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
             <div>
               <div className="flex items-center gap-2">
                 <h4 className="text-sm font-semibold text-[var(--text-primary)]">
-                  DialNexa API Credentials
+                  DialNexa Account Key
                 </h4>
                 {connected ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">
@@ -482,8 +498,8 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
                 {connected && connection?.key_hint
-                  ? `Encrypted key stored (${connection.key_hint}). All DialNexa calls execute securely via n8n.`
-                  : "Paste your DialNexa API key. It is encrypted before storage and never returned to the browser."}
+                  ? `Your account key is saved securely (${connection.key_hint}).`
+                  : "Paste your DialNexa key below. It is saved securely and never shown again."}
               </p>
             </div>
           </div>
@@ -495,7 +511,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
               size="sm"
               onClick={() => setShowKeyForm((prev) => !prev)}
             >
-              {showKeyForm ? "Cancel" : "Update API Key"}
+              {showKeyForm ? "Cancel" : "Update Key"}
             </Button>
           )}
         </div>
@@ -506,7 +522,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
               type="password"
               value={apiKeyInput}
               onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="Paste DialNexa API key (e.g. rb0665...:7f1d...)"
+              placeholder="Paste your DialNexa key here"
               autoComplete="off"
               className="flex-1"
             />
@@ -514,10 +530,10 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
               {connecting ? (
                 <>
                   <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  Verifying & Encrypting...
+                  Saving...
                 </>
               ) : (
-                "Verify & Save Key"
+                "Save Key"
               )}
             </Button>
           </form>
@@ -536,7 +552,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                 onClick={() => setActiveTab("existing")}
               >
                 <Phone className="mr-1.5 h-3.5 w-3.5" />
-                Existing Numbers ({numbers.length})
+                My Numbers ({numbers.length})
               </Button>
               <Button
                 type="button"
@@ -545,7 +561,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                 onClick={() => setActiveTab("buy")}
               >
                 <ShoppingCart className="mr-1.5 h-3.5 w-3.5" />
-                Buy Plivo Number
+                Buy New Number
               </Button>
               <Button
                 type="button"
@@ -554,7 +570,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                 onClick={() => setActiveTab("sip")}
               >
                 <Server className="mr-1.5 h-3.5 w-3.5" />
-                Use Another Provider (BYO SIP)
+                Use Another Provider
               </Button>
             </div>
 
@@ -570,7 +586,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
               ) : (
                 <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
               )}
-              Sync from DialNexa
+              Refresh Numbers
             </Button>
           </div>
 
@@ -579,8 +595,8 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
             <div className="mt-4 space-y-2">
               {numbers.length === 0 ? (
                 <p className="text-xs text-[var(--text-secondary)]">
-                  No phone numbers found in your connected DialNexa workspace yet. Buy a Plivo
-                  number or connect an external SIP trunk using the tabs above.
+                  No phone numbers found in your DialNexa account yet. Buy a new number or connect
+                  one from another provider using the tabs above.
                 </p>
               ) : (
                 <div className="divide-y divide-[var(--border)] rounded-md border border-[var(--border)]">
@@ -599,11 +615,11 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                           </span>
                         )}
                         <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                          ID: {num.dialnexa_phone_number_id} · Source: {num.source_type} ·{" "}
-                          {num.country_iso || "Global"}
+                          {formatCountryLabel(num.country_iso)} ·{" "}
+                          {formatNumberSource(num.source_type)}
                         </div>
                       </div>
-                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">
+                      <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium capitalize text-emerald-400">
                         {num.status}
                       </span>
                     </div>
@@ -617,8 +633,8 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
           {activeTab === "buy" && (
             <div className="mt-4 space-y-4">
               <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-                Ensure your DialNexa wallet has sufficient credits and Business KYC is approved for
-                the selected country before purchasing.
+                Make sure your DialNexa wallet has enough balance and business verification is
+                approved for the selected country before buying.
               </div>
 
               <div className="flex flex-wrap items-end gap-3">
@@ -627,7 +643,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                     htmlFor="dialnexa-search-country"
                     className="mb-1 block text-xs text-[var(--text-secondary)]"
                   >
-                    Country ISO
+                    Country
                   </label>
                   <select
                     id="dialnexa-search-country"
@@ -757,27 +773,25 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
             <div className="mt-4 space-y-4">
               <div className="rounded-md border border-[var(--border)] bg-[var(--surface-1)] p-3 text-xs text-[var(--text-secondary)]">
                 <p className="font-semibold text-[var(--text-primary)]">
-                  How to Connect Twilio, Exotel, Telnyx, Plivo, or Any SIP Provider:
+                  How to Connect a Number from Another Provider (Twilio, Exotel, Telnyx, Plivo,
+                  etc.):
                 </p>
                 <ol className="mt-1.5 list-inside list-decimal space-y-1">
                   <li>
-                    In your telephony provider dashboard, create an{" "}
-                    <strong>Outbound Elastic SIP Trunk</strong> and copy its{" "}
-                    <strong>Termination SIP URI</strong> (e.g. <code>mytrunk.pstn.twilio.com</code>
-                    ).
+                    In your phone provider&apos;s dashboard, turn on outbound calling and copy your{" "}
+                    <strong>Server Address</strong> (for example:{" "}
+                    <code>mytrunk.pstn.twilio.com</code>).
                   </li>
                   <li>
-                    Configure authentication on your provider: create a{" "}
-                    <strong>SIP Username & Password</strong> (recommended) or whitelist
-                    DialNexa&apos;s SIP signaling IPs.
+                    Choose how DialNexa should sign in: either create a{" "}
+                    <strong>Username &amp; Password</strong> (recommended) or allow DialNexa&apos;s
+                    IP address in your provider settings.
                   </li>
                   <li>
-                    Ensure your purchased Caller ID / DID number (in E.164 format, e.g.{" "}
-                    <code>+14155551234</code>) is attached to that trunk for outbound calls.
+                    Make sure your phone number (with country code, e.g. <code>+14155551234</code>)
+                    is linked to that setup.
                   </li>
-                  <li>
-                    Enter those details below to register the number inside your DialNexa workspace.
-                  </li>
+                  <li>Enter those details below to add the number to your DialNexa account.</li>
                 </ol>
               </div>
 
@@ -787,7 +801,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                     htmlFor="dialnexa-sip-phone"
                     className="mb-1 block text-xs text-[var(--text-secondary)]"
                   >
-                    Phone Number (E.164) *
+                    Phone Number (with country code) *
                   </label>
                   <Input
                     id="dialnexa-sip-phone"
@@ -802,7 +816,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                     htmlFor="dialnexa-sip-uri"
                     className="mb-1 block text-xs text-[var(--text-secondary)]"
                   >
-                    Termination SIP URI *
+                    Provider Server Address *
                   </label>
                   <Input
                     id="dialnexa-sip-uri"
@@ -817,7 +831,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                     htmlFor="dialnexa-sip-auth-mode"
                     className="mb-1 block text-xs text-[var(--text-secondary)]"
                   >
-                    Auth Mode
+                    Sign-In Method
                   </label>
                   <select
                     id="dialnexa-sip-auth-mode"
@@ -826,7 +840,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                     className="h-9 w-full rounded-md border border-[var(--border)] bg-[var(--surface-1)] px-3 text-sm text-[var(--text-primary)]"
                   >
                     <option value="credentials">Username & Password</option>
-                    <option value="ip">IP Whitelisting</option>
+                    <option value="ip">IP Allowlist</option>
                   </select>
                 </div>
                 <div>
@@ -834,13 +848,13 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                     htmlFor="dialnexa-sip-nickname"
                     className="mb-1 block text-xs text-[var(--text-secondary)]"
                   >
-                    Nickname (optional)
+                    Label (optional)
                   </label>
                   <Input
                     id="dialnexa-sip-nickname"
                     value={sipNickname}
                     onChange={(e) => setSipNickname(e.target.value)}
-                    placeholder="Twilio US Recruiting"
+                    placeholder="US Recruiting Line"
                   />
                 </div>
 
@@ -851,13 +865,13 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                         htmlFor="dialnexa-sip-username"
                         className="mb-1 block text-xs text-[var(--text-secondary)]"
                       >
-                        SIP Trunk Username *
+                        Username *
                       </label>
                       <Input
                         id="dialnexa-sip-username"
                         value={sipUser}
                         onChange={(e) => setSipUser(e.target.value)}
-                        placeholder="sip_username"
+                        placeholder="username"
                         required
                       />
                     </div>
@@ -866,7 +880,7 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                         htmlFor="dialnexa-sip-password"
                         className="mb-1 block text-xs text-[var(--text-secondary)]"
                       >
-                        SIP Trunk Password *
+                        Password *
                       </label>
                       <Input
                         id="dialnexa-sip-password"
@@ -885,12 +899,12 @@ export function DialnexaTelephonySettings({ accessToken }: { accessToken?: strin
                     {savingSip ? (
                       <>
                         <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                        Connecting SIP Trunk...
+                        Connecting Number...
                       </>
                     ) : (
                       <>
                         <Plus className="mr-1.5 h-3.5 w-3.5" />
-                        Connect BYO SIP Number
+                        Add Number
                       </>
                     )}
                   </Button>

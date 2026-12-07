@@ -672,8 +672,8 @@ export function DialnexaConfigEditor({
               >
                 <option value="">
                   {telephonyNumbers.length > 0
-                    ? "Default workspace caller ID"
-                    : "No workspace numbers synced yet (configure in Settings)"}
+                    ? "Select a phone number"
+                    : "No phone numbers added yet (set up in Settings)"}
                 </option>
                 {telephonyNumbers.map((num) => (
                   <option key={num.id} value={num.id}>
