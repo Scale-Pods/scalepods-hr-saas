@@ -106,7 +106,7 @@ export function ChatBubble({ message }: { message: ChatMessage }) {
       <div className="chat-bubble-row alex bubble-alex">
         <AvatarRing speaking={isSpeaking} />
 
-        <div style={{ maxWidth: "85%" }}>
+        <div style={{ maxWidth: "85%", minWidth: 0 }}>
           {/* Meta row */}
           <div className="bubble-meta">
             <span className="bubble-label-alex">Aria</span>
@@ -237,6 +237,7 @@ export function ChatBubble({ message }: { message: ChatMessage }) {
       <div
         style={{
           maxWidth: "85%",
+          minWidth: 0,
           display: "flex",
           flexDirection: "column",
           alignItems: "flex-end",
