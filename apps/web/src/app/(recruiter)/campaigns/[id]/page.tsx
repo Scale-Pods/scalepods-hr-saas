@@ -29,13 +29,22 @@ import {
   Volume2,
   Zap,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { DialnexaConfigEditor } from "@/components/campaigns/DialnexaConfigEditor";
 import { PipelineBoard } from "@/components/campaigns/PipelineBoard";
-import { ResumeUploader } from "@/components/campaigns/ResumeUploader";
 import { RoundStepper } from "@/components/campaigns/RoundStepper";
+
+const DialnexaConfigEditor = dynamic(
+  () => import("@/components/campaigns/DialnexaConfigEditor").then((m) => m.DialnexaConfigEditor),
+  { ssr: false },
+);
+const ResumeUploader = dynamic(
+  () => import("@/components/campaigns/ResumeUploader").then((m) => m.ResumeUploader),
+  { ssr: false },
+);
+
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SectionCard } from "@/components/shared/SectionCard";
 import { showErrorToast, showToast } from "@/components/shared/TierLimitToast";

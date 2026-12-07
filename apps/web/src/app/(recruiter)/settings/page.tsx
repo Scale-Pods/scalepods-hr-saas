@@ -2,11 +2,23 @@
 
 import { normalizeLogoUrl, type TeamMemberRow, TIER_LIMITS } from "@scalepods/core";
 import { ArrowLeft, Check, Link2, Loader2, Mail, Trash2 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { OfferTemplateManager } from "@/components/offers/OfferTemplateManager";
-import { ChannelIntegrationsManager } from "@/components/settings/ChannelIntegrationsManager";
+
+const OfferTemplateManager = dynamic(
+  () => import("@/components/offers/OfferTemplateManager").then((m) => m.OfferTemplateManager),
+  { ssr: false },
+);
+const ChannelIntegrationsManager = dynamic(
+  () =>
+    import("@/components/settings/ChannelIntegrationsManager").then(
+      (m) => m.ChannelIntegrationsManager,
+    ),
+  { ssr: false },
+);
+
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SectionCard } from "@/components/shared/SectionCard";

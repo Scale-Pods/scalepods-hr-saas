@@ -32,8 +32,9 @@ export function useCompanyDomain(domain: string | null | undefined) {
       return (data as CompanyDomainsRow | null) ?? null;
     },
     enabled: Boolean(domain),
-    staleTime: 30_000,
-    refetchOnMount: true,
+    staleTime: 5 * 60_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   });
 }
 

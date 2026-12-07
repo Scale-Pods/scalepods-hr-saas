@@ -105,11 +105,7 @@ export interface CampaignDetail {
 export async function fetchCampaignDetail(id: string): Promise<CampaignDetail> {
   // Try server API route first (which has admin service role fallback and avoids RLS/null issues)
   try {
-    const supabase = supabaseBrowser();
-    const { data: sessionData } = await supabase.auth.getSession();
-    const token = sessionData?.session?.access_token;
     const res = await fetch(`/api/campaigns/${id}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
       cache: "no-store",
     });
     if (res.ok) {

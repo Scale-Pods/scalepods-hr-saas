@@ -1,6 +1,7 @@
 "use client";
 
 import { formatDateTime, TIER_LIMITS, type Tier } from "@scalepods/core";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
@@ -22,10 +23,10 @@ import {
   Upload,
   Users,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { CampaignCreateWizard } from "@/components/campaigns/CampaignCreateWizard";
 import HowToCreateButton from "@/components/HowToCreateButton";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { showErrorToast, showToast } from "@/components/shared/TierLimitToast";
@@ -56,8 +57,15 @@ import { useAccount } from "@/features/account/hooks";
 import {
   type CampaignListItem,
   deleteCampaign,
+  fetchCampaignDetail,
   updateCampaignStatus,
 } from "@/features/campaigns/api";
+
+const CampaignCreateWizard = dynamic(
+  () => import("@/components/campaigns/CampaignCreateWizard").then((m) => m.CampaignCreateWizard),
+  { ssr: false },
+);
+
 import { useCampaigns } from "@/features/campaigns/hooks";
 import { clearCampaignDraft, loadCampaignDraft } from "@/lib/campaignDraft";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -65,6 +73,7 @@ import { cn } from "@/lib/utils";
 
 function CampaignsContent() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const initialTab =
     searchParams.get("tab") === "new" ||
@@ -506,6 +515,14 @@ function CampaignsContent() {
                     key={c.id}
                     role="button"
                     tabIndex={0}
+                    onMouseEnter={() => {
+                      router.prefetch(`/campaigns/${c.id}`);
+                      void queryClient.prefetchQuery({
+                        queryKey: ["campaigns", "detail", c.id],
+                        queryFn: () => fetchCampaignDetail(c.id),
+                        staleTime: 30_000,
+                      });
+                    }}
                     onClick={() => router.push(`/campaigns/${c.id}`)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -629,6 +646,14 @@ function CampaignsContent() {
                   {filtered.map((c) => (
                     <TableRow
                       key={c.id}
+                      onMouseEnter={() => {
+                        router.prefetch(`/campaigns/${c.id}`);
+                        void queryClient.prefetchQuery({
+                          queryKey: ["campaigns", "detail", c.id],
+                          queryFn: () => fetchCampaignDetail(c.id),
+                          staleTime: 30_000,
+                        });
+                      }}
                       onClick={() => router.push(`/campaigns/${c.id}`)}
                       className="cursor-pointer"
                     >

@@ -11,9 +11,13 @@ const path = require("node:path");
 const webDir = path.resolve(__dirname, "../apps/web");
 const nextBin = require.resolve("next/dist/bin/next", { paths: [webDir, __dirname] });
 
+const extraArgs = process.argv.slice(2);
+const hasBundlerFlag = extraArgs.some((a) => ["--turbopack", "--turbo", "--webpack"].includes(a));
+const devArgs = hasBundlerFlag ? extraArgs : ["--turbopack", ...extraArgs];
+
 const child = spawn(
   process.execPath,
-  [`--max-http-header-size=${maxHeaderSize}`, nextBin, "dev", ...process.argv.slice(2)],
+  [`--max-http-header-size=${maxHeaderSize}`, nextBin, "dev", ...devArgs],
   {
     cwd: webDir,
     stdio: "inherit",

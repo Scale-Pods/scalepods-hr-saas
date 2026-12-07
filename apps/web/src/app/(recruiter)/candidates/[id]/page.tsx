@@ -57,11 +57,20 @@ import {
   VolumeX,
   XCircle,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PrepareOfferModal } from "@/components/campaigns/PrepareOfferModal";
-import { ViewOfferLetterModal } from "@/components/campaigns/ViewOfferLetterModal";
+
+const PrepareOfferModal = dynamic(
+  () => import("@/components/campaigns/PrepareOfferModal").then((m) => m.PrepareOfferModal),
+  { ssr: false },
+);
+const ViewOfferLetterModal = dynamic(
+  () => import("@/components/campaigns/ViewOfferLetterModal").then((m) => m.ViewOfferLetterModal),
+  { ssr: false },
+);
+
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SectionCard } from "@/components/shared/SectionCard";
