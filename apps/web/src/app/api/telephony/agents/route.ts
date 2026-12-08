@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  resolveWorkspaceDialnexaApiKey,
-  type SyncDialnexaAgentParams,
-  syncDialnexaAgentConfig,
-} from "@/lib/dialnexa";
+import { type SyncDialnexaAgentParams, syncDialnexaAgentConfig } from "@/lib/dialnexa";
+import { resolveWorkspaceDialnexaApiKey } from "@/lib/dialnexa-server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { resolveTelephonyAuth } from "@/lib/telephony-auth";
 

@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
-import {
-  DEFAULT_DIALNEXA_AGENT_ID,
-  resolveWorkspaceDialnexaApiKey,
-  syncDialnexaAgentConfig,
-} from "@/lib/dialnexa";
+import { DEFAULT_DIALNEXA_AGENT_ID, syncDialnexaAgentConfig } from "@/lib/dialnexa";
+import { resolveWorkspaceDialnexaApiKey } from "@/lib/dialnexa-server";
 import { supabaseServer } from "@/lib/supabase/server";
 import { forwardTelephonyToN8n, resolveTelephonyAuth } from "@/lib/telephony-auth";
 

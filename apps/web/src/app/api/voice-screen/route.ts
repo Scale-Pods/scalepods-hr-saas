@@ -6,9 +6,9 @@ import {
   DEFAULT_DIALNEXA_PHONE_NUMBER_ID,
   formatE164PhoneNumber,
   resolveOutboundFromNumber,
-  resolveWorkspaceDialnexaApiKey,
   syncDialnexaAgentConfig,
 } from "@/lib/dialnexa";
+import { resolveWorkspaceDialnexaApiKey } from "@/lib/dialnexa-server";
 
 export async function POST(req: Request) {
   try {

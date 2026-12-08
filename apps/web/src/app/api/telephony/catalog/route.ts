@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveWorkspaceDialnexaApiKey } from "@/lib/dialnexa";
+import { resolveWorkspaceDialnexaApiKey } from "@/lib/dialnexa-server";
 import { resolveTelephonyAuth } from "@/lib/telephony-auth";
 
 export const dynamic = "force-dynamic";
