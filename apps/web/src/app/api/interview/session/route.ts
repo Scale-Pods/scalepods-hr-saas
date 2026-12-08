@@ -737,9 +737,9 @@ export async function POST(request: NextRequest) {
 
         const { data: updatedSession, error: updateErr } = await supabase
           .from("interview_sessions")
-          .update({ status: sessionStatus })
+          .update({ status: sessionStatus, completed_at: new Date().toISOString() })
           .eq("id", sessionId)
-          .select("id, account_id, candidate_id, round_instance_id, status")
+          .select("id, account_id, candidate_id, round_instance_id, status, completed_at")
           .single();
 
         if (updateErr) {
@@ -794,6 +794,15 @@ export async function POST(request: NextRequest) {
       }
 
       case "score": {
+        const existingCard = await syncExistingScorecardToLedger(sessionId, sessionRow);
+        if (existingCard) {
+          return NextResponse.json({
+            success: true,
+            result: existingCard,
+            status: "evaluated",
+          });
+        }
+
         const n8nBase = getN8nBase();
         let scored = false;
         let result = null;
@@ -831,12 +840,12 @@ export async function POST(request: NextRequest) {
           console.warn("[api/interview/session POST score] Error:", n8nErr);
         }
 
-        const existingCard = await syncExistingScorecardToLedger(sessionId, sessionRow);
+        const syncedCard = await syncExistingScorecardToLedger(sessionId, sessionRow);
 
         return NextResponse.json({
-          success: scored || !!existingCard,
-          result: result || existingCard || null,
-          status: scored || existingCard ? "evaluated" : "evaluating",
+          success: scored || !!syncedCard,
+          result: result || syncedCard || null,
+          status: scored || syncedCard ? "evaluated" : "evaluating",
         });
       }
 

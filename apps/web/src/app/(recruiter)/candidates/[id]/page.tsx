@@ -3084,9 +3084,12 @@ function InterviewMediaAndTranscriptSection({
   const hasTranscripts = transcripts.length > 0;
   const hasScorecard = !!scorecard;
   const currentRec = recordings.find((r) => r.sessionId === sessionId) || recordings[0];
+  const isCompletedStatus =
+    currentRec?.status === "completed" || currentRec?.status === "evaluated";
   const isEndedEarly =
     currentRec?.status === "incomplete" ||
-    (!currentRec?.completedAt &&
+    (!isCompletedStatus &&
+      !currentRec?.completedAt &&
       !!currentRec?.startedAt &&
       Date.now() - new Date(currentRec.startedAt).getTime() > 25 * 60 * 1000);
   const isInProgress = currentRec?.status === "in_progress" && !isEndedEarly;

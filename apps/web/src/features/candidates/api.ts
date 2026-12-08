@@ -264,7 +264,7 @@ export async function fetchCandidateProfile(
     supabase
       .from("interview_sessions")
       .select(
-        "id,round_instance_id,candidate_id,status,expires_at,started_at,created_at,account_id",
+        "id,round_instance_id,candidate_id,status,expires_at,started_at,completed_at,created_at,account_id",
       )
       .eq("candidate_id", resolvedCandidateId)
       .eq("account_id", cand.account_id)
@@ -397,7 +397,7 @@ export async function fetchCandidateProfile(
         .from("scorecards")
         .select("*")
         .or(cardFilters.join(","))
-        .order("created_at", { ascending: false });
+        .order("evaluated_at", { ascending: false });
       rawCards = (cards ?? []) as any[];
     }
 

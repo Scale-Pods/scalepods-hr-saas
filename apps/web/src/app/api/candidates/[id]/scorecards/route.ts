@@ -111,7 +111,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       .from("scorecards")
       .select("*")
       .or(filters.join(","))
-      .order("created_at", { ascending: false });
+      .order("evaluated_at", { ascending: false });
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
