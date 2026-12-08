@@ -90,6 +90,7 @@ function InfoTooltip({ title, content, tip }: { title?: string; content: string;
 export interface DialnexaConfigEditorProps {
   value: DialnexaVoiceConfig;
   onChange: (value: DialnexaVoiceConfig) => void;
+  campaignId?: string;
   jobTitle?: string;
   jobDescription?: string;
   dialnexaAgentId?: string | null;
@@ -101,6 +102,7 @@ export interface DialnexaConfigEditorProps {
 export function DialnexaConfigEditor({
   value,
   onChange,
+  campaignId,
   jobTitle,
   jobDescription,
   dialnexaAgentId,
@@ -460,6 +462,8 @@ export function DialnexaConfigEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           phone_number: testPhoneNumber,
+          campaign_id: campaignId || undefined,
+          agent_id: dialnexaAgentId || value.agent_id || undefined,
           candidate_name: testCandidateName.trim() || "Alex Morgan",
           role_title: jobTitle || "ScalePods Voice Agent Test",
           job_description: jobDescription || "",

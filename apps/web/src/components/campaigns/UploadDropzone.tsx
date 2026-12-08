@@ -14,6 +14,7 @@ export interface DropFile {
   email?: string;
   name?: string;
   phone?: string;
+  extractedText?: string;
   score?: number | null;
 }
 

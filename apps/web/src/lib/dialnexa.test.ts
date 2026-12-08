@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  createDialnexaAgentForCampaign,
   DEFAULT_DIALNEXA_AGENT_ID,
   DEFAULT_DIALNEXA_OUTBOUND_FROM_NUMBER,
   DEFAULT_DIALNEXA_PHONE_NUMBER_ID,
@@ -268,6 +269,59 @@ describe("DialNexa Integration Lib", () => {
       const body = capturedBody as unknown as { welcome_message: string };
       expect(body.welcome_message.length).toBeLessThanOrEqual(240);
       expect(body.welcome_message.endsWith("...")).toBe(true);
+
+      vi.unstubAllGlobals();
+    });
+  });
+
+  describe("createDialnexaAgentForCampaign", () => {
+    it("creates a brand-new campaign agent via POST /v1/agents and publishes v0 via PATCH", async () => {
+      const calls: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+          const method = init?.method || "GET";
+          const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+          calls.push({ url, method, body });
+
+          if (method === "POST" && url === "https://api.dialnexa.com/v1/agents") {
+            return {
+              ok: true,
+              json: async () => ({
+                data: { id: "agent_camp_001", current_version_number: 0 },
+              }),
+            };
+          }
+
+          if (method === "PATCH" && url === "https://api.dialnexa.com/v1/agents/agent_camp_001") {
+            return {
+              ok: true,
+              json: async () => ({
+                data: { current_version_number: 0 },
+              }),
+            };
+          }
+
+          return { ok: false, status: 404, json: async () => ({}) };
+        }),
+      );
+
+      const res = await createDialnexaAgentForCampaign({
+        role_title: "Backend Engineer",
+        voice: "aditi",
+        prompt: "Screen candidate {{candidate_name}} for {{job_title}}.",
+      });
+
+      expect(res.success).toBe(true);
+      expect(res.agent_id).toBe("agent_camp_001");
+      expect(res.version_number).toBe(0);
+      expect(calls).toHaveLength(2);
+      expect(calls[0].method).toBe("POST");
+      expect(calls[0].url).toBe("https://api.dialnexa.com/v1/agents");
+      expect(calls[0].body.title).toContain("Backend Engineer");
+      expect(calls[1].method).toBe("PATCH");
+      expect(calls[1].url).toBe("https://api.dialnexa.com/v1/agents/agent_camp_001");
+      expect(calls[1].body.is_published).toBe(true);
 
       vi.unstubAllGlobals();
     });

@@ -773,7 +773,8 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
           updateFields.salary_currency = salaryCurrency;
           updateFields.salary_period = salaryPeriod;
         }
-        if (hasVoiceRound) {
+        // Provision a dedicated DialNexa voice agent for every created campaign
+        {
           let updatedVoiceConfig = dialnexaConfig;
           try {
             const syncRes = await fetch("/api/voice-screen/sync-agent", {
@@ -824,7 +825,9 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
           } catch (syncErr) {
             console.warn("Failed to sync DialNexa agent on campaign creation:", syncErr);
           }
-          updateFields.voice_call_config = updatedVoiceConfig as unknown as Json;
+          if (hasVoiceRound || updatedVoiceConfig.agent_id) {
+            updateFields.voice_call_config = updatedVoiceConfig as unknown as Json;
+          }
         }
         if (payload.cadence_config) {
           updateFields.cadence_config = payload.cadence_config as unknown as Json;

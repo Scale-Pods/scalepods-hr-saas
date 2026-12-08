@@ -170,6 +170,8 @@ export function resolveDialnexaVoiceId(voice?: string): string | undefined {
 
 export interface SyncDialnexaAgentParams {
   agent_id?: string;
+  api_key?: string;
+  createIfMissing?: boolean;
   voice?: string;
   voice_id?: string;
   voice_speed?: number;
@@ -200,6 +202,7 @@ export interface SyncDialnexaAgentParams {
 
 export interface SyncDialnexaAgentResult {
   success: boolean;
+  agent_id?: string;
   version_number?: number;
   voice_id?: string;
   outbound_from_number?: string;
@@ -240,192 +243,255 @@ export function interpolateDialnexaVariables(
  * DialNexa requires updating the agent via PATCH /v1/agents/{agent_id} with is_published: true
  * so that outbound telephony places calls with the active voice and screening prompt.
  */
+function buildDialnexaAgentPayload(params: SyncDialnexaAgentParams) {
+  const company = params.company_name?.trim() || "ScalePods";
+  const role = params.role_title?.trim() || "Open Position";
+  const selectedVoiceKey = params.voice || params.voice_id;
+  const agentName = getDialnexaVoiceName(selectedVoiceKey);
+
+  let welcomeMsg = params.first_message?.trim() || "";
+  if (!welcomeMsg) {
+    welcomeMsg = `Hi {{candidate_name}}, this is ${agentName} from ${company} calling regarding your application for the ${role} position. Do you have a few minutes for a brief screening conversation?`;
+  } else {
+    welcomeMsg = updateAgentNameInGreeting(welcomeMsg, agentName);
+    // Ensure candidate name is a dynamic variable template placeholder, never baked with a static name
+    welcomeMsg = welcomeMsg
+      .replace(/\b(Gandla Manish|Alex Morgan|Shubhodeep|John Doe)\b/gi, "{{candidate_name}}")
+      .replace(/\{\{company_name\}\}/g, company);
+
+    if (welcomeMsg.includes("{{job_title}}")) {
+      welcomeMsg = welcomeMsg.replace(/\{\{job_title\}\}/g, role);
+    } else if (role && role !== "Open Position") {
+      // If welcomeMsg contains a baked old role title, replace it with the active campaign's role
+      welcomeMsg = welcomeMsg
+        .replace(
+          /(regarding your application for (?:the )?)(.+?)( (?:position|role|opening)|\.|\?)/i,
+          `$1${role}$3`,
+        )
+        .replace(
+          /(regarding your interest in (?:the )?)(.+?)( (?:position|role|opening)|\.|\?)/i,
+          `$1${role}$3`,
+        )
+        .replace(/(regarding your )(.+?)( application)/i, `$1${role}$3`);
+    }
+
+    if (
+      !welcomeMsg.includes("{{candidate_name}}") &&
+      !welcomeMsg.toLowerCase().includes("candidate")
+    ) {
+      welcomeMsg = `Hi {{candidate_name}}, ${welcomeMsg.replace(/^Hi\s*,?\s*/i, "")}`;
+    }
+  }
+
+  // DialNexa's PostgreSQL backend enforces a strict VARCHAR(255) column limit on welcome_message.
+  // Clamp to 240 characters max to prevent HTTP 500 crashes during agent version publish.
+  if (welcomeMsg.length > 240) {
+    const trimmed = welcomeMsg.slice(0, 235).replace(/[,;:\s]+[^\s]*$/, "");
+    welcomeMsg = `${trimmed}...`;
+  }
+
+  let fullPrompt = params.prompt?.trim() || "";
+  if (!fullPrompt) {
+    fullPrompt = `You are ${agentName}, an AI Talent Screener representing ${company} conducting a preliminary voice screening phone call with candidate {{candidate_name}} for the ${role} position.`;
+  } else {
+    fullPrompt = updateAgentNameInPrompt(fullPrompt, agentName);
+    fullPrompt = fullPrompt
+      .replace(/\b(Gandla Manish|Alex Morgan|Shubhodeep|John Doe)\b/gi, "{{candidate_name}}")
+      .replace(/\{\{company_name\}\}/g, company);
+
+    if (fullPrompt.includes("{{job_title}}")) {
+      fullPrompt = fullPrompt.replace(/\{\{job_title\}\}/g, role);
+    } else if (role && role !== "Open Position") {
+      // Update any old baked role in standard persona statements
+      fullPrompt = fullPrompt
+        .replace(/(for the position of )(.+?)([.,\n])/i, `$1${role}$3`)
+        .replace(/(for the )(.+?)( (?:position|role|job)[.,\n])/i, `$1${role}$3`)
+        .replace(
+          /(qualification interview with candidate \{\{candidate_name\}\} for (?:the )?)(.+?)( (?:position|role|job))/i,
+          `$1${role}$3`,
+        )
+        .replace(
+          /(voice screening with candidate \{\{candidate_name\}\} for (?:the )?)(.+?)( (?:position|role|job))/i,
+          `$1${role}$3`,
+        );
+    }
+  }
+
+  if (params.job_description || params.jd_text) {
+    const jd = (params.job_description || params.jd_text || "").trim();
+    if (jd && !fullPrompt.includes(jd.slice(0, 40))) {
+      fullPrompt += `\n\nRole & Job Description:\n${jd}`;
+    }
+  }
+
+  const hasExclusiveTopicsBlock = fullPrompt.includes("EXCLUSIVE CONFIGURED TOPICS");
+
+  if (!hasExclusiveTopicsBlock && params.questions && params.questions.length > 0) {
+    const formattedQuestions = params.questions
+      .filter((q) => Boolean(q?.trim()))
+      .map((q, idx) => `${idx + 1}. ${q.trim()}`)
+      .join("\n");
+    if (formattedQuestions && !fullPrompt.includes(formattedQuestions.slice(0, 30))) {
+      fullPrompt += `\n\nSpecific Interview Questions to ask the candidate:\n${formattedQuestions}`;
+    }
+  }
+
+  if (
+    !hasExclusiveTopicsBlock &&
+    params.evaluation_criteria &&
+    params.evaluation_criteria.length > 0
+  ) {
+    const formattedCriteria = params.evaluation_criteria
+      .filter((c) => Boolean(c?.trim()))
+      .map((c) => `- ${c.trim()}`)
+      .join("\n");
+    if (formattedCriteria && !fullPrompt.includes(formattedCriteria.slice(0, 30))) {
+      fullPrompt += `\n\nEvaluation Criteria to evaluate:\n${formattedCriteria}`;
+    }
+  }
+
+  fullPrompt += `\n\nInstructions for Telephony Call:\n- NEVER RE-INTRODUCE YOURSELF: Your opening greeting and self-introduction were ALREADY spoken to the candidate when the call connected. Do NOT introduce yourself again. NEVER say your name again, do NOT repeat your company name, and NEVER ask "do you have a few minutes?" or "is now a good time?" again. Acknowledge the candidate's confirmation in 2-4 words and immediately proceed to question 1.\n- STRICT CONFIGURED TOPICS ONLY: You must ONLY discuss the specific topics configured for this interview. You are strictly forbidden from bringing up unlisted questions, unlisted technical tools, unlisted criteria, or expanding the interview scope beyond the configured topics.\n- CRISP CALL CONCLUSION (NO FADING OR CUTOFF): When concluding the call, speak a short, confident, and audible farewell sentence (under 15-20 words) ending with a firm period or exclamation mark (e.g. "Thank you for your time today, {{candidate_name}}! Our recruiting team will review our notes and reach out via email. Have a great day, goodbye!"). NEVER trail off with ellipsis ("..."), trailing dashes, or quiet murmurs. Ensure speech remains clear, audible, and complete through the word "goodbye!".\n- Address the candidate warmly by their dynamic variable name {{candidate_name}}.\n- Keep all responses conversational, concise (1-2 sentences), and ask one question at a time.\n- Under no circumstances address the candidate as Gandla Manish unless their name is explicitly Gandla Manish.`;
+
+  const resolvedVoiceId =
+    (params.voice ? resolveDialnexaVoiceId(params.voice) : undefined) ||
+    (params.voice_id ? resolveDialnexaVoiceId(params.voice_id) : undefined) ||
+    (params.voice_id?.startsWith("voice_") ? params.voice_id : undefined) ||
+    (params.voice?.startsWith("voice_") ? params.voice : undefined) ||
+    DIALNEXA_VOICE_ID_MAP.aditi ||
+    "voice_94226a7ff47a43";
+
+  return { agentName, role, welcomeMsg, fullPrompt, resolvedVoiceId };
+}
+
+/**
+ * Creates a dedicated DialNexa agent for a campaign and publishes v0.
+ */
+export async function createDialnexaAgentForCampaign(
+  params: Omit<SyncDialnexaAgentParams, "agent_id" | "createIfMissing">,
+): Promise<SyncDialnexaAgentResult> {
+  return syncDialnexaAgentConfig({ ...params, createIfMissing: true });
+}
+
+/**
+ * Synchronizes the agent prompt, greeting, selected voice, and conversation settings to DialNexa.
+ * DialNexa requires updating the agent via PATCH /v1/agents/{agent_id} with is_published: true
+ * so that outbound telephony places calls with the active voice and screening prompt.
+ */
 export async function syncDialnexaAgentConfig(
   params: SyncDialnexaAgentParams,
 ): Promise<SyncDialnexaAgentResult> {
-  const agentId = params.agent_id || DEFAULT_DIALNEXA_AGENT_ID;
-  const apiKey = process.env.DIALNEXA_API_KEY || DEFAULT_DIALNEXA_API_KEY;
+  const apiKey = params.api_key || process.env.DIALNEXA_API_KEY || DEFAULT_DIALNEXA_API_KEY;
+  const { agentName, role, welcomeMsg, fullPrompt, resolvedVoiceId } =
+    buildDialnexaAgentPayload(params);
+
+  const shouldCreate =
+    Boolean(params.createIfMissing) &&
+    (!params.agent_id || params.agent_id === DEFAULT_DIALNEXA_AGENT_ID);
+  let agentId = shouldCreate ? "" : params.agent_id || DEFAULT_DIALNEXA_AGENT_ID;
 
   let outboundFromNumber = DEFAULT_DIALNEXA_OUTBOUND_FROM_NUMBER;
   let outboundPhoneNumberId = DEFAULT_DIALNEXA_PHONE_NUMBER_ID;
 
   try {
-    // 1. Fetch current agent version number and published state
+    // 1. Create a new dedicated agent when requested and none exists yet, otherwise fetch version
     let targetVersion = 13;
     let currentVersionNum = 13;
-    try {
-      const getRes = await fetch(`https://api.dialnexa.com/v1/agents/${agentId}`, {
+
+    if (shouldCreate) {
+      const createRes = await fetch("https://api.dialnexa.com/v1/agents", {
+        method: "POST",
         headers: {
           Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
         },
+        body: JSON.stringify({
+          title: `${role} (${agentName})`.slice(0, 70),
+          prompt_text: fullPrompt,
+          welcome_message: welcomeMsg,
+          voice_id: resolvedVoiceId,
+          voice_model_id: "mfl4be3m9z3xd4",
+          llm_id: "llm_meqtu4wm4xh2c6",
+          language_id: "lang_mfgsys4f62f0vb",
+          transcriber_id: "trs_tr0deepnova3xx",
+          conversation_start_type: "agent_defined",
+        }),
       });
-      if (getRes.ok && typeof getRes.json === "function") {
-        const getData = (await getRes.json()) as {
-          data?: {
-            current_version_number?: number | string;
-            current_version?: { version_number?: number | string; is_published?: boolean };
-            versions?: Array<{ version_number?: number | string; is_published?: boolean }>;
-            outbound_phone_numbers?: Array<{
-              phone_number?: string;
-              country_iso?: string;
-              id?: string;
-            }>;
-          };
+      const createData = (await createRes.json().catch(() => ({}))) as {
+        data?: { id?: string; current_version_number?: number | string };
+        message?: string;
+        error?: string;
+      };
+      if (!createRes.ok || !createData?.data?.id) {
+        return {
+          success: false,
+          error:
+            createData.message ||
+            createData.error ||
+            `DialNexa agent creation failed with HTTP ${createRes.status}`,
+          outbound_from_number: outboundFromNumber,
+          phone_number_id: outboundPhoneNumberId,
         };
-        currentVersionNum = Number(
-          getData.data?.current_version_number ||
-            getData.data?.current_version?.version_number ||
-            13,
-        );
-        const versions = (getData.data?.versions || []) as Array<{
-          version_number?: number | string;
-          is_published?: boolean;
-        }>;
-        const unpublishedVersion = versions.find((v) => !v.is_published);
-        if (unpublishedVersion?.version_number) {
-          targetVersion = Number(unpublishedVersion.version_number);
-        } else {
-          // DialNexa's PATCH endpoint expects an existing version number to update or branch from.
-          // When patching the active published version, DialNexa branches it and creates a new published version.
-          targetVersion = currentVersionNum;
-        }
-
-        const agentNumbers = getData.data?.outbound_phone_numbers;
-        if (Array.isArray(agentNumbers) && agentNumbers.length > 0) {
-          const resolved = resolveOutboundFromNumber(
-            params.outbound_from_number ||
-              params.from_phone_number ||
-              params.from_number ||
-              params.caller_id,
-            agentNumbers,
+      }
+      agentId = createData.data.id;
+      currentVersionNum = Number(createData.data.current_version_number ?? 0);
+      targetVersion = currentVersionNum;
+    } else {
+      try {
+        const getRes = await fetch(`https://api.dialnexa.com/v1/agents/${agentId}`, {
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+          },
+        });
+        if (getRes.ok && typeof getRes.json === "function") {
+          const getData = (await getRes.json()) as {
+            data?: {
+              current_version_number?: number | string;
+              current_version?: { version_number?: number | string; is_published?: boolean };
+              versions?: Array<{ version_number?: number | string; is_published?: boolean }>;
+              outbound_phone_numbers?: Array<{
+                phone_number?: string;
+                country_iso?: string;
+                id?: string;
+              }>;
+            };
+          };
+          currentVersionNum = Number(
+            getData.data?.current_version_number ||
+              getData.data?.current_version?.version_number ||
+              13,
           );
-          outboundFromNumber = resolved.fromNumber;
-          if (resolved.phoneNumberId) {
-            outboundPhoneNumberId = resolved.phoneNumberId;
+          const versions = (getData.data?.versions || []) as Array<{
+            version_number?: number | string;
+            is_published?: boolean;
+          }>;
+          const unpublishedVersion = versions.find((v) => !v.is_published);
+          if (unpublishedVersion?.version_number) {
+            targetVersion = Number(unpublishedVersion.version_number);
+          } else {
+            // DialNexa's PATCH endpoint expects an existing version number to update or branch from.
+            // When patching the active published version, DialNexa branches it and creates a new published version.
+            targetVersion = currentVersionNum;
+          }
+
+          const agentNumbers = getData.data?.outbound_phone_numbers;
+          if (Array.isArray(agentNumbers) && agentNumbers.length > 0) {
+            const resolved = resolveOutboundFromNumber(
+              params.outbound_from_number ||
+                params.from_phone_number ||
+                params.from_number ||
+                params.caller_id,
+              agentNumbers,
+            );
+            outboundFromNumber = resolved.fromNumber;
+            if (resolved.phoneNumberId) {
+              outboundPhoneNumberId = resolved.phoneNumberId;
+            }
           }
         }
-      }
-    } catch (getErr) {
-      console.warn("Could not fetch current agent version, defaulting to version 13:", getErr);
-    }
-
-    // 2. Prepare dynamic variable-preserving greeting and prompt
-    const company = params.company_name?.trim() || "ScalePods";
-    const role = params.role_title?.trim() || "Open Position";
-    const selectedVoiceKey = params.voice || params.voice_id;
-    const agentName = getDialnexaVoiceName(selectedVoiceKey);
-
-    let welcomeMsg = params.first_message?.trim() || "";
-    if (!welcomeMsg) {
-      welcomeMsg = `Hi {{candidate_name}}, this is ${agentName} from ${company} calling regarding your application for the ${role} position. Do you have a few minutes for a brief screening conversation?`;
-    } else {
-      welcomeMsg = updateAgentNameInGreeting(welcomeMsg, agentName);
-      // Ensure candidate name is a dynamic variable template placeholder, never baked with a static name
-      welcomeMsg = welcomeMsg
-        .replace(/\b(Gandla Manish|Alex Morgan|Shubhodeep|John Doe)\b/gi, "{{candidate_name}}")
-        .replace(/\{\{company_name\}\}/g, company);
-
-      if (welcomeMsg.includes("{{job_title}}")) {
-        welcomeMsg = welcomeMsg.replace(/\{\{job_title\}\}/g, role);
-      } else if (role && role !== "Open Position") {
-        // If welcomeMsg contains a baked old role title, replace it with the active campaign's role
-        welcomeMsg = welcomeMsg
-          .replace(
-            /(regarding your application for (?:the )?)(.+?)( (?:position|role|opening)|\.|\?)/i,
-            `$1${role}$3`,
-          )
-          .replace(
-            /(regarding your interest in (?:the )?)(.+?)( (?:position|role|opening)|\.|\?)/i,
-            `$1${role}$3`,
-          )
-          .replace(/(regarding your )(.+?)( application)/i, `$1${role}$3`);
-      }
-
-      if (
-        !welcomeMsg.includes("{{candidate_name}}") &&
-        !welcomeMsg.toLowerCase().includes("candidate")
-      ) {
-        welcomeMsg = `Hi {{candidate_name}}, ${welcomeMsg.replace(/^Hi\s*,?\s*/i, "")}`;
+      } catch (getErr) {
+        console.warn("Could not fetch current agent version, defaulting to version 13:", getErr);
       }
     }
-
-    // DialNexa's PostgreSQL backend enforces a strict VARCHAR(255) column limit on welcome_message.
-    // Clamp to 240 characters max to prevent HTTP 500 crashes during agent version publish.
-    if (welcomeMsg.length > 240) {
-      const trimmed = welcomeMsg.slice(0, 235).replace(/[,;:\s]+[^\s]*$/, "");
-      welcomeMsg = `${trimmed}...`;
-    }
-
-    let fullPrompt = params.prompt?.trim() || "";
-    if (!fullPrompt) {
-      fullPrompt = `You are ${agentName}, an AI Talent Screener representing ${company} conducting a preliminary voice screening phone call with candidate {{candidate_name}} for the ${role} position.`;
-    } else {
-      fullPrompt = updateAgentNameInPrompt(fullPrompt, agentName);
-      fullPrompt = fullPrompt
-        .replace(/\b(Gandla Manish|Alex Morgan|Shubhodeep|John Doe)\b/gi, "{{candidate_name}}")
-        .replace(/\{\{company_name\}\}/g, company);
-
-      if (fullPrompt.includes("{{job_title}}")) {
-        fullPrompt = fullPrompt.replace(/\{\{job_title\}\}/g, role);
-      } else if (role && role !== "Open Position") {
-        // Update any old baked role in standard persona statements
-        fullPrompt = fullPrompt
-          .replace(/(for the position of )(.+?)([.,\n])/i, `$1${role}$3`)
-          .replace(/(for the )(.+?)( (?:position|role|job)[.,\n])/i, `$1${role}$3`)
-          .replace(
-            /(qualification interview with candidate \{\{candidate_name\}\} for (?:the )?)(.+?)( (?:position|role|job))/i,
-            `$1${role}$3`,
-          )
-          .replace(
-            /(voice screening with candidate \{\{candidate_name\}\} for (?:the )?)(.+?)( (?:position|role|job))/i,
-            `$1${role}$3`,
-          );
-      }
-    }
-
-    if (params.job_description || params.jd_text) {
-      const jd = (params.job_description || params.jd_text || "").trim();
-      if (jd && !fullPrompt.includes(jd.slice(0, 40))) {
-        fullPrompt += `\n\nRole & Job Description:\n${jd}`;
-      }
-    }
-
-    const hasExclusiveTopicsBlock = fullPrompt.includes("EXCLUSIVE CONFIGURED TOPICS");
-
-    if (!hasExclusiveTopicsBlock && params.questions && params.questions.length > 0) {
-      const formattedQuestions = params.questions
-        .filter((q) => Boolean(q?.trim()))
-        .map((q, idx) => `${idx + 1}. ${q.trim()}`)
-        .join("\n");
-      if (formattedQuestions && !fullPrompt.includes(formattedQuestions.slice(0, 30))) {
-        fullPrompt += `\n\nSpecific Interview Questions to ask the candidate:\n${formattedQuestions}`;
-      }
-    }
-
-    if (
-      !hasExclusiveTopicsBlock &&
-      params.evaluation_criteria &&
-      params.evaluation_criteria.length > 0
-    ) {
-      const formattedCriteria = params.evaluation_criteria
-        .filter((c) => Boolean(c?.trim()))
-        .map((c) => `- ${c.trim()}`)
-        .join("\n");
-      if (formattedCriteria && !fullPrompt.includes(formattedCriteria.slice(0, 30))) {
-        fullPrompt += `\n\nEvaluation Criteria to evaluate:\n${formattedCriteria}`;
-      }
-    }
-
-    fullPrompt += `\n\nInstructions for Telephony Call:\n- NEVER RE-INTRODUCE YOURSELF: Your opening greeting and self-introduction were ALREADY spoken to the candidate when the call connected. Do NOT introduce yourself again. NEVER say your name again, do NOT repeat your company name, and NEVER ask "do you have a few minutes?" or "is now a good time?" again. Acknowledge the candidate's confirmation in 2-4 words and immediately proceed to question 1.\n- STRICT CONFIGURED TOPICS ONLY: You must ONLY discuss the specific topics configured for this interview. You are strictly forbidden from bringing up unlisted questions, unlisted technical tools, unlisted criteria, or expanding the interview scope beyond the configured topics.\n- CRISP CALL CONCLUSION (NO FADING OR CUTOFF): When concluding the call, speak a short, confident, and audible farewell sentence (under 15-20 words) ending with a firm period or exclamation mark (e.g. "Thank you for your time today, {{candidate_name}}! Our recruiting team will review our notes and reach out via email. Have a great day, goodbye!"). NEVER trail off with ellipsis ("..."), trailing dashes, or quiet murmurs. Ensure speech remains clear, audible, and complete through the word "goodbye!".\n- Address the candidate warmly by their dynamic variable name {{candidate_name}}.\n- Keep all responses conversational, concise (1-2 sentences), and ask one question at a time.\n- Under no circumstances address the candidate as Gandla Manish unless their name is explicitly Gandla Manish.`;
-
-    // 3. Resolve Voice ID (prioritize recruiter-selected voice over stale voice_id)
-    const resolvedVoiceId =
-      (params.voice ? resolveDialnexaVoiceId(params.voice) : undefined) ||
-      (params.voice_id ? resolveDialnexaVoiceId(params.voice_id) : undefined) ||
-      (params.voice_id?.startsWith("voice_") ? params.voice_id : undefined) ||
-      (params.voice?.startsWith("voice_") ? params.voice : undefined) ||
-      DIALNEXA_VOICE_ID_MAP.aditi ||
-      "voice_94226a7ff47a43";
 
     const buildPatchBody = (vNum: number): Record<string, unknown> => {
       const body: Record<string, unknown> = {
@@ -552,6 +618,7 @@ export async function syncDialnexaAgentConfig(
 
     return {
       success: true,
+      agent_id: agentId,
       version_number: finalVersionNumber,
       voice_id: resolvedVoiceId,
       outbound_from_number: outboundFromNumber,

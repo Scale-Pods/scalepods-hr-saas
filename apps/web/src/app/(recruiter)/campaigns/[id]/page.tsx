@@ -991,6 +991,7 @@ export default function CampaignDetailPage() {
               <DialnexaConfigEditor
                 value={voiceConfigDraft}
                 onChange={setVoiceConfigDraft}
+                campaignId={id}
                 jobTitle={campaign.name}
                 jobDescription={campaign.jd_text || ""}
                 dialnexaAgentId={campaign.dialnexa_agent_id}

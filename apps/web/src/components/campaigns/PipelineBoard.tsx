@@ -19,6 +19,7 @@ import {
   Search,
   Sparkles,
   Trash2,
+  TrendingUp,
   UserX,
   XCircle,
 } from "lucide-react";
@@ -38,6 +39,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -53,7 +62,12 @@ import {
   type ViewCandidate,
   verifyApplicationDocument,
 } from "@/features/campaigns/api";
-import { isCandidateRoundCompleted } from "@/features/campaigns/round-completion";
+import {
+  type BulkAdvanceStageKey,
+  getCandidateStageColumnId,
+  getEligibleBulkAdvanceCandidates,
+  isCandidateRoundCompleted,
+} from "@/features/campaigns/round-completion";
 import { cn } from "@/lib/utils";
 import { PrepareOfferModal } from "./PrepareOfferModal";
 import { RequestDocumentsModal } from "./RequestDocumentsModal";
@@ -170,6 +184,13 @@ export function PipelineBoard({
   // Busy state per candidate
   const [actionBusyId, setActionBusyId] = useState<string | null>(null);
 
+  // Bulk advance dialog state
+  const [isBulkAdvanceOpen, setIsBulkAdvanceOpen] = useState(false);
+  const [bulkStageKey, setBulkStageKey] = useState<BulkAdvanceStageKey>("needs_review");
+  const [bulkThresholdInput, setBulkThresholdInput] = useState("70");
+  const [isBulkAdvancing, setIsBulkAdvancing] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+
   const isJobClosed = campaign.status === "closed" || campaign.status === "off";
 
   // Filter candidates by tab and search
@@ -254,48 +275,136 @@ export function PipelineBoard({
     }
 
     for (const cand of filteredCandidates) {
-      if (
-        cand.status === "offer_ready" ||
-        cand.status === "offer_sent" ||
-        cand.current_stage === "offer" ||
-        cand.current_stage === "Offer Sent" ||
-        cand.current_stage === "Offer Ready"
-      ) {
-        if (map.offer) map.offer.push(cand);
-      } else if (
-        cand.current_stage === "document_verification" ||
-        cand.current_stage === "Document Verification" ||
-        cand.status === "document_verification" ||
-        cand.status === "documents_requested" ||
-        cand.status === "documents_verified"
-      ) {
-        if (map.document_verification) map.document_verification.push(cand);
-      } else if (
-        cand.current_stage === "needs_review" ||
-        cand.current_stage === "Resume Screening" ||
-        (!cand.round_instance_id && !cand.current_round_number)
-      ) {
-        if (map.needs_review) map.needs_review.push(cand);
-      } else if (
-        cand.round_instance_id ||
-        cand.current_stage?.startsWith("Round ") ||
-        cand.current_round_number
-      ) {
-        const roundNum = cand.current_round_number || cand.round_number || 1;
-        const colId = `round_${roundNum}`;
-        if (map[colId]) {
-          map[colId].push(cand);
-        } else if (map.round_1) {
-          map.round_1.push(cand);
-        } else if (map.needs_review) {
-          map.needs_review.push(cand);
-        }
-      } else {
-        if (map.needs_review) map.needs_review.push(cand);
+      const colId = getCandidateStageColumnId(cand);
+      if (map[colId]) {
+        map[colId].push(cand);
+      } else if (colId.startsWith("round_") && map.round_1) {
+        map.round_1.push(cand);
+      } else if (map.needs_review) {
+        map.needs_review.push(cand);
       }
     }
     return map;
   }, [filteredCandidates, columns]);
+
+  // Bulk advance stage options (Resume Screening + configured rounds)
+  const bulkStageOptions = useMemo(() => {
+    const activeCandidates = candidates.filter(
+      (c) => c.status !== "rejected" && c.status !== "on_hold",
+    );
+    const countsByStage: Record<string, number> = {};
+    for (const c of activeCandidates) {
+      const colId = getCandidateStageColumnId(c);
+      countsByStage[colId] = (countsByStage[colId] ?? 0) + 1;
+    }
+
+    const opts: Array<{
+      key: BulkAdvanceStageKey;
+      label: string;
+      count: number;
+      defaultThreshold: number;
+    }> = [
+      {
+        key: "needs_review",
+        label: "Resume Screening",
+        count: countsByStage.needs_review ?? 0,
+        defaultThreshold: 70,
+      },
+    ];
+
+    const sortedRounds = [...rounds].sort((a, b) => a.round_number - b.round_number);
+    for (const r of sortedRounds) {
+      const key: BulkAdvanceStageKey = `round_${r.round_number}`;
+      opts.push({
+        key,
+        label: `Round ${r.round_number}`,
+        count: countsByStage[key] ?? 0,
+        defaultThreshold: r.cutoff_score ?? 70,
+      });
+    }
+    return opts;
+  }, [candidates, rounds]);
+
+  const parsedBulkThreshold = useMemo(() => {
+    const num = Number(bulkThresholdInput);
+    if (!Number.isFinite(num)) return 0;
+    return Math.max(0, Math.min(100, num));
+  }, [bulkThresholdInput]);
+
+  const bulkEligibility = useMemo(
+    () =>
+      getEligibleBulkAdvanceCandidates(candidates, {
+        stageKey: bulkStageKey,
+        threshold: parsedBulkThreshold,
+      }),
+    [candidates, bulkStageKey, parsedBulkThreshold],
+  );
+
+  const openBulkAdvanceModal = () => {
+    const firstWithCandidates = bulkStageOptions.find((o) => o.count > 0) ?? bulkStageOptions[0];
+    if (firstWithCandidates) {
+      setBulkStageKey(firstWithCandidates.key);
+      setBulkThresholdInput(String(firstWithCandidates.defaultThreshold));
+    }
+    setBulkProgress(null);
+    setIsBulkAdvanceOpen(true);
+  };
+
+  const handleBulkStageChange = (nextKey: BulkAdvanceStageKey) => {
+    setBulkStageKey(nextKey);
+    const opt = bulkStageOptions.find((o) => o.key === nextKey);
+    if (opt) {
+      setBulkThresholdInput(String(opt.defaultThreshold));
+    }
+  };
+
+  const handleConfirmBulkAdvance = async () => {
+    if (isJobClosed || isBulkAdvancing) return;
+    const targets = bulkEligibility.eligible;
+    if (targets.length === 0) return;
+
+    setIsBulkAdvancing(true);
+    setBulkProgress({ done: 0, total: targets.length });
+
+    let succeeded = 0;
+    let failed = 0;
+    const concurrency = 4;
+
+    for (let i = 0; i < targets.length; i += concurrency) {
+      const chunk = targets.slice(i, i + concurrency);
+      const results = await Promise.allSettled(
+        chunk.map(({ candidate }) =>
+          decideApplication({
+            applicationId: candidate.application_id as string,
+            action: "advance",
+          }),
+        ),
+      );
+      for (const r of results) {
+        if (r.status === "fulfilled") succeeded += 1;
+        else failed += 1;
+      }
+      setBulkProgress({ done: Math.min(targets.length, i + chunk.length), total: targets.length });
+    }
+
+    setIsBulkAdvancing(false);
+    setBulkProgress(null);
+    setIsBulkAdvanceOpen(false);
+
+    if (succeeded > 0 && failed === 0) {
+      showToast(
+        `Advanced ${succeeded} candidate${succeeded === 1 ? "" : "s"} (score >= ${parsedBulkThreshold}) to the next stage.`,
+      );
+    } else if (succeeded > 0 && failed > 0) {
+      showErrorToast(
+        `Advanced ${succeeded} candidate${succeeded === 1 ? "" : "s"}, but ${failed} could not be advanced.`,
+      );
+    } else {
+      showErrorToast(`Failed to advance ${failed} candidate${failed === 1 ? "" : "s"}.`);
+    }
+
+    onRefresh();
+  };
 
   const isCandidateDocsVerified = (cand: ViewCandidate): boolean => {
     if (cand.documents_status === "verified") return true;
@@ -564,6 +673,18 @@ export function PipelineBoard({
         </div>
 
         <div className="flex items-center justify-between sm:justify-start w-full sm:w-auto gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={isJobClosed || candidates.length === 0}
+            onClick={openBulkAdvanceModal}
+            className="h-8 gap-1.5 rounded-lg text-xs font-semibold border-primary/30 text-primary hover:bg-primary/10"
+          >
+            <TrendingUp className="h-3.5 w-3.5" />
+            <span>Bulk Advance</span>
+          </Button>
+
           {/* View Mode Switcher */}
           <div className="inline-flex rounded-lg border border-border/80 bg-muted/30 p-1">
             <button
@@ -1582,6 +1703,152 @@ export function PipelineBoard({
           }
         />
       )}
+
+      {/* Bulk Advance by Score Threshold Modal */}
+      <Dialog
+        open={isBulkAdvanceOpen}
+        onOpenChange={(open) => {
+          if (!isBulkAdvancing) setIsBulkAdvanceOpen(open);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <TrendingUp className="h-4 w-4 text-primary" />
+              Bulk Advance by Score Threshold
+            </DialogTitle>
+            <DialogDescription>
+              Advance all active candidates in a stage whose completed stage score meets or exceeds
+              your minimum threshold.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="bulk-advance-stage"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Source Stage
+                </label>
+                <select
+                  id="bulk-advance-stage"
+                  value={bulkStageKey}
+                  disabled={isBulkAdvancing}
+                  onChange={(e) => handleBulkStageChange(e.target.value as BulkAdvanceStageKey)}
+                  className="flex h-9 w-full rounded-lg border border-input bg-card px-3 py-1.5 text-sm font-medium text-foreground shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+                >
+                  {bulkStageOptions.map((opt) => (
+                    <option key={opt.key} value={opt.key}>
+                      {opt.label} ({opt.count})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="bulk-advance-threshold"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Minimum Score (0 – 100)
+                </label>
+                <Input
+                  id="bulk-advance-threshold"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={bulkThresholdInput}
+                  disabled={isBulkAdvancing}
+                  onChange={(e) => setBulkThresholdInput(e.target.value)}
+                  className="h-9 text-sm font-medium"
+                />
+              </div>
+            </div>
+
+            {/* Live Match Summary */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/30 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                <span className="font-semibold text-foreground">
+                  {bulkEligibility.eligible.length} candidate
+                  {bulkEligibility.eligible.length === 1 ? "" : "s"} will be advanced
+                </span>
+              </div>
+              <div className="text-muted-foreground">
+                {bulkEligibility.skippedBelowThreshold} below {parsedBulkThreshold} ·{" "}
+                {bulkEligibility.skippedNotReady} pending/incomplete
+              </div>
+            </div>
+
+            {/* Matching Candidates Preview */}
+            <div className="max-h-56 overflow-y-auto rounded-xl border border-border/70 divide-y divide-border/50">
+              {bulkEligibility.eligible.length === 0 ? (
+                <div className="p-6 text-center text-xs text-muted-foreground">
+                  No completed candidates in this stage currently score {parsedBulkThreshold} or
+                  above.
+                </div>
+              ) : (
+                bulkEligibility.eligible.map(({ candidate, score }) => (
+                  <div
+                    key={candidate.application_id || candidate.candidate_id}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground truncate">
+                        {candidate.name || candidate.email}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        {candidate.email}
+                      </p>
+                    </div>
+                    <Badge
+                      variant="secondary"
+                      className="shrink-0 font-mono text-[11px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                    >
+                      {score}/100
+                    </Badge>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isBulkAdvancing}
+              onClick={() => setIsBulkAdvanceOpen(false)}
+              className="rounded-xl text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={isBulkAdvancing || bulkEligibility.eligible.length === 0}
+              onClick={handleConfirmBulkAdvance}
+              className="rounded-xl text-xs gap-1.5"
+            >
+              {isBulkAdvancing ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {bulkProgress
+                    ? `Advancing ${bulkProgress.done}/${bulkProgress.total}...`
+                    : "Advancing..."}
+                </>
+              ) : (
+                <>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                  Advance {bulkEligibility.eligible.length} Candidate
+                  {bulkEligibility.eligible.length === 1 ? "" : "s"}
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Request Verification Documents Modal */}
       {requestDocsCandidate && (

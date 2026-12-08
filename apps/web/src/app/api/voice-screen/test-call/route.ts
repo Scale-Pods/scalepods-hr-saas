@@ -28,12 +28,31 @@ export async function POST(req: Request) {
       .replace(/\/+$/, "")
       .replace(/\/webhook\/?$/, "");
 
-    const targetAgentId =
-      agent_id ||
-      voice_call_config?.agent_id ||
+    let targetAgentId =
+      (agent_id && agent_id !== DEFAULT_DIALNEXA_AGENT_ID ? agent_id : undefined) ||
+      (voice_call_config?.agent_id && voice_call_config.agent_id !== DEFAULT_DIALNEXA_AGENT_ID
+        ? voice_call_config.agent_id
+        : undefined) ||
       DEFAULT_DIALNEXA_AGENT_ID ||
       "agent_Lg812J59k27OXl";
+    const campaignId = typeof body.campaign_id === "string" ? body.campaign_id.trim() : "";
     const authHeader = req.headers.get("authorization");
+
+    if (campaignId && targetAgentId === DEFAULT_DIALNEXA_AGENT_ID) {
+      try {
+        const supabase = await supabaseServer();
+        const { data: camp } = await supabase
+          .from("campaigns")
+          .select("dialnexa_agent_id")
+          .eq("id", campaignId)
+          .maybeSingle();
+        if (camp?.dialnexa_agent_id && camp.dialnexa_agent_id !== DEFAULT_DIALNEXA_AGENT_ID) {
+          targetAgentId = camp.dialnexa_agent_id;
+        }
+      } catch {
+        // Ignore in unit-test environments without Next.js cookies
+      }
+    }
 
     let outboundFromNumber = DEFAULT_DIALNEXA_OUTBOUND_FROM_NUMBER;
     let outboundPhoneNumberId = DEFAULT_DIALNEXA_PHONE_NUMBER_ID;
@@ -43,9 +62,13 @@ export async function POST(req: Request) {
 
     // DialNexa loads prompt & welcome_message from the agent entity, not the call dispatch payload.
     // Sync the customized prompt, greeting, latency settings, and caller ID before placing the call.
+    // When called for a campaign that doesn't have its own agent yet, create one first.
+    const shouldCreateCampaignAgent =
+      Boolean(campaignId) && targetAgentId === DEFAULT_DIALNEXA_AGENT_ID;
     try {
       const syncResult = await syncDialnexaAgentConfig({
         agent_id: targetAgentId,
+        createIfMissing: shouldCreateCampaignAgent,
         voice: voice_call_config?.voice || voice_call_config?.voice_id,
         voice_id: voice_call_config?.voice_id,
         voice_speed: voice_call_config?.voice_speed,
@@ -78,6 +101,36 @@ export async function POST(req: Request) {
           body.from_number,
       });
 
+      if (syncResult.agent_id && syncResult.agent_id !== DEFAULT_DIALNEXA_AGENT_ID) {
+        targetAgentId = syncResult.agent_id;
+        if (campaignId && shouldCreateCampaignAgent) {
+          try {
+            const supabase = await supabaseServer();
+            await supabase
+              .from("campaigns")
+              .update({
+                dialnexa_agent_id: syncResult.agent_id,
+                ...(syncResult.version_number !== undefined
+                  ? { dialnexa_agent_version: syncResult.version_number }
+                  : {}),
+                ...(voice_call_config && typeof voice_call_config === "object"
+                  ? {
+                      voice_call_config: {
+                        ...voice_call_config,
+                        agent_id: syncResult.agent_id,
+                        ...(syncResult.version_number !== undefined
+                          ? { agent_version_number: syncResult.version_number }
+                          : {}),
+                      },
+                    }
+                  : {}),
+              })
+              .eq("id", campaignId);
+          } catch {
+            // Ignore in unit-test environments without Next.js cookies
+          }
+        }
+      }
       if (syncResult.outbound_from_number) {
         outboundFromNumber = syncResult.outbound_from_number;
       }
@@ -151,6 +204,8 @@ export async function POST(req: Request) {
             candidate_name: candidate_name || "Recruiter Test",
             role_title: role_title || "ScalePods Voice Agent Test",
             company_name: "ScalePods",
+            campaign_id: campaignId || undefined,
+            agent_id: targetAgentId,
             prompt: promptToUse,
             custom_prompt: promptToUse,
             topics,

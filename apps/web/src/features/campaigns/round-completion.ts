@@ -45,3 +45,97 @@ export function isCandidateRoundCompleted(cand: ViewCandidate): boolean {
 
   return false;
 }
+
+export type BulkAdvanceStageKey = "needs_review" | `round_${number}`;
+
+export function getCandidateStageColumnId(cand: ViewCandidate): string {
+  if (
+    cand.status === "offer_ready" ||
+    cand.status === "offer_sent" ||
+    cand.current_stage === "offer" ||
+    cand.current_stage === "Offer Sent" ||
+    cand.current_stage === "Offer Ready"
+  ) {
+    return "offer";
+  }
+  if (
+    cand.current_stage === "document_verification" ||
+    cand.current_stage === "Document Verification" ||
+    cand.status === "document_verification" ||
+    cand.status === "documents_requested" ||
+    cand.status === "documents_verified"
+  ) {
+    return "document_verification";
+  }
+  if (
+    cand.current_stage === "needs_review" ||
+    cand.current_stage === "Resume Screening" ||
+    (!cand.round_instance_id && !cand.current_round_number)
+  ) {
+    return "needs_review";
+  }
+  const roundNum = cand.current_round_number || cand.round_number || 1;
+  return `round_${roundNum}`;
+}
+
+export function getCandidateStageScore(
+  cand: ViewCandidate,
+  stageKey: BulkAdvanceStageKey,
+): number | null {
+  if (stageKey === "needs_review") {
+    return cand.resume_score ?? null;
+  }
+  return cand.ai_interview_score ?? null;
+}
+
+export interface BulkAdvanceEligibilityResult {
+  eligible: Array<{ candidate: ViewCandidate; score: number }>;
+  skippedBelowThreshold: number;
+  skippedNotReady: number;
+}
+
+/**
+ * Selects active candidates in `stageKey` who have completed the stage/evaluation
+ * and meet `score >= threshold`.
+ */
+export function getEligibleBulkAdvanceCandidates(
+  candidates: ViewCandidate[],
+  options: { stageKey: BulkAdvanceStageKey; threshold: number },
+): BulkAdvanceEligibilityResult {
+  const { stageKey, threshold } = options;
+  const normalizedThreshold = Number.isFinite(threshold) ? threshold : 0;
+
+  const eligible: Array<{ candidate: ViewCandidate; score: number }> = [];
+  let skippedBelowThreshold = 0;
+  let skippedNotReady = 0;
+
+  for (const cand of candidates) {
+    if (cand.status === "rejected" || cand.status === "on_hold") continue;
+    if (getCandidateStageColumnId(cand) !== stageKey) continue;
+
+    if (!cand.application_id) {
+      skippedNotReady += 1;
+      continue;
+    }
+
+    const score = getCandidateStageScore(cand, stageKey);
+    const isReady =
+      stageKey === "needs_review"
+        ? score != null
+        : isCandidateRoundCompleted(cand) && score != null;
+
+    if (!isReady || score == null) {
+      skippedNotReady += 1;
+      continue;
+    }
+
+    if (score >= normalizedThreshold) {
+      eligible.push({ candidate: cand, score });
+    } else {
+      skippedBelowThreshold += 1;
+    }
+  }
+
+  eligible.sort((a, b) => b.score - a.score);
+  return { eligible, skippedBelowThreshold, skippedNotReady };
+}

@@ -48,6 +48,7 @@ export function ResumeUploader({
               email: f.email || parsed.email || "",
               name: f.name || parsed.name || file.name.replace(/\.[^.]+$/, ""),
               phone: f.phone || parsed.phone || "",
+              extractedText: f.extractedText || parsed.text,
               // Keep the reason visible so a failed read stands out (e.g.
               // scanned PDFs) without blocking the batch upload.
               note: parsed.error ?? undefined,
@@ -102,8 +103,18 @@ export function ResumeUploader({
         files.map(async (row) => {
           patch(row.file, { status: "uploading", note: "Uploading…" });
           try {
-            const extracted = await extractTextFromFile(row.file);
-            if ("error" in extracted || !extracted.text.trim()) {
+            let resumeText = row.extractedText?.trim() || "";
+            if (!resumeText) {
+              const extracted = await extractTextFromFile(row.file);
+              if (!("error" in extracted) && extracted.text.trim()) {
+                resumeText = extracted.text.trim();
+              }
+            }
+            if (!resumeText) {
+              const reParsed = await parseResumeContact(row.file);
+              resumeText = reParsed.text?.trim() || "";
+            }
+            if (!resumeText) {
               throw new Error(
                 "Could not extract resume text for screening. Upload a text-based PDF, DOCX, or TXT resume.",
               );
@@ -130,7 +141,7 @@ export function ResumeUploader({
                 candidate_email: row.email,
                 candidate_phone: normalizePhoneNumber(row.phone) || null,
                 resume_path: filePath,
-                resume_text: extracted.text.slice(0, 40000),
+                resume_text: resumeText.slice(0, 40000),
                 whatsapp_opt_in: true,
               }),
             });

@@ -35,6 +35,43 @@ export function reconstructPageText(items: PdfTextItem[]): string {
   return parts.join("");
 }
 
+/**
+ * Extract mailto: and tel: URIs from PDF page Link annotations so clickable
+ * contact icons/links are surfaced even when invisible in text runs.
+ */
+export async function extractPdfAnnotationContacts(page: {
+  getAnnotations?: () => Promise<Array<{ url?: unknown; unsafeUrl?: unknown }>>;
+}): Promise<string[]> {
+  if (typeof page.getAnnotations !== "function") return [];
+  try {
+    const annotations = await page.getAnnotations();
+    const lines: string[] = [];
+    for (const ann of annotations ?? []) {
+      const rawUrl =
+        typeof ann?.url === "string"
+          ? ann.url
+          : typeof ann?.unsafeUrl === "string"
+            ? ann.unsafeUrl
+            : "";
+      const url = rawUrl.trim();
+      if (!url) continue;
+      if (/^mailto:/i.test(url)) {
+        const email = url
+          .replace(/^mailto:/i, "")
+          .split("?")[0]
+          .trim();
+        if (email) lines.push(email);
+      } else if (/^tel:/i.test(url)) {
+        const phone = url.replace(/^tel:/i, "").trim();
+        if (phone) lines.push(`tel: ${phone}`);
+      }
+    }
+    return lines;
+  } catch {
+    return [];
+  }
+}
+
 export async function extractTextFromFile(file: File): Promise<ExtractResult> {
   const name = file.name.toLowerCase();
   try {
@@ -74,12 +111,65 @@ async function extractPdf(file: File): Promise<ExtractResult> {
       }
     }
     parts.push(reconstructPageText(runs));
+    if (i <= 3) {
+      const annotationContacts = await extractPdfAnnotationContacts(page);
+      if (annotationContacts.length > 0) {
+        parts.push(annotationContacts.join("\n"));
+      }
+    }
   }
   const text = parts
     .join("\n\n")
-    .replace(/[ \t]+/g, " ")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/[ \t\u00A0]+/g, " ")
     .trim();
   return text ? { text } : { error: "No extractable text found in the PDF (is it scanned?)" };
+}
+
+/**
+ * Render the first `maxPages` pages of an image-based / Canva / scanned PDF
+ * into compressed JPEG data URLs in the browser so OCR/Vision can extract contact & text.
+ */
+export async function renderPdfPagesAsImages(file: File, maxPages = 2): Promise<string[]> {
+  if (typeof window === "undefined" || typeof document === "undefined") return [];
+  try {
+    const pdfjs = await import("pdfjs-dist");
+    if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+      try {
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+          "pdfjs-dist/build/pdf.worker.min.mjs",
+          import.meta.url,
+        ).toString();
+      } catch {
+        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+      }
+    }
+
+    const buffer = await file.arrayBuffer();
+    const doc = await pdfjs.getDocument({ data: buffer }).promise;
+    const count = Math.min(doc.numPages, maxPages);
+    const images: string[] = [];
+
+    for (let i = 1; i <= count; i++) {
+      const page = await doc.getPage(i);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const targetScale = Math.min(2, Math.max(1.2, 1400 / Math.max(1, baseViewport.width)));
+      const viewport = page.getViewport({ scale: targetScale });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(viewport.width);
+      canvas.height = Math.round(viewport.height);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+
+      await page.render({ canvasContext: ctx, viewport }).promise;
+      images.push(canvas.toDataURL("image/jpeg", 0.85));
+    }
+
+    return images;
+  } catch {
+    return [];
+  }
 }
 
 async function extractDocx(file: File): Promise<ExtractResult> {
