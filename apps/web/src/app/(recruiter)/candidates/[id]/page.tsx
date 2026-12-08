@@ -3042,10 +3042,22 @@ function InterviewMediaAndTranscriptSection({
   sessionId?: string;
   onRefresh?: () => void;
 }) {
+  const userPickedTabRef = useRef(false);
   const [activeTab, setActiveTab] = useState<"scorecard" | "recording" | "transcript">(
     scorecard ? "scorecard" : transcripts.length > 0 ? "transcript" : "recording",
   );
   const [scoringBusy, setScoringBusy] = useState(false);
+
+  useEffect(() => {
+    if (scorecard && !userPickedTabRef.current) {
+      setActiveTab("scorecard");
+    }
+  }, [scorecard]);
+
+  const handleSelectTab = (tab: "scorecard" | "recording" | "transcript") => {
+    userPickedTabRef.current = true;
+    setActiveTab(tab);
+  };
 
   const handleTriggerScoring = async () => {
     if (!sessionId) return;
@@ -3104,7 +3116,7 @@ function InterviewMediaAndTranscriptSection({
             size="sm"
             variant={activeTab === "scorecard" ? "secondary" : "ghost"}
             className="h-7 px-2.5 text-xs gap-1.5"
-            onClick={() => setActiveTab("scorecard")}
+            onClick={() => handleSelectTab("scorecard")}
           >
             <Award className="h-3.5 w-3.5 text-primary" />
             Scorecard {scorecard?.overall_score != null ? `(${scorecard.overall_score}/100)` : ""}
@@ -3113,7 +3125,7 @@ function InterviewMediaAndTranscriptSection({
             size="sm"
             variant={activeTab === "transcript" ? "secondary" : "ghost"}
             className="h-7 px-2.5 text-xs gap-1.5"
-            onClick={() => setActiveTab("transcript")}
+            onClick={() => handleSelectTab("transcript")}
           >
             <MessageSquareText className="h-3.5 w-3.5 text-emerald-500" />
             Transcript ({transcripts.length})
@@ -3122,7 +3134,7 @@ function InterviewMediaAndTranscriptSection({
             size="sm"
             variant={activeTab === "recording" ? "secondary" : "ghost"}
             className="h-7 px-2.5 text-xs gap-1.5"
-            onClick={() => setActiveTab("recording")}
+            onClick={() => handleSelectTab("recording")}
           >
             <Video className="h-3.5 w-3.5 text-blue-500" />
             Recording {hasRecordings ? "Available" : ""}

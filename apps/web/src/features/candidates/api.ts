@@ -267,7 +267,8 @@ export async function fetchCandidateProfile(
         "id,round_instance_id,candidate_id,status,expires_at,started_at,created_at,account_id",
       )
       .eq("candidate_id", resolvedCandidateId)
-      .eq("account_id", cand.account_id),
+      .eq("account_id", cand.account_id)
+      .order("created_at", { ascending: true }),
     supabase
       .from("outreach_log")
       .select("*")
@@ -353,8 +354,14 @@ export async function fetchCandidateProfile(
 
   const sessionRows =
     roundIds.length > 0
-      ? allSessionRows.filter((s) => s.round_instance_id && roundIds.includes(s.round_instance_id))
-      : [];
+      ? allSessionRows.filter(
+          (s) =>
+            (s.round_instance_id && roundIds.includes(s.round_instance_id)) ||
+            (!s.round_instance_id && candidateCampaigns.length <= 1),
+        )
+      : candidateCampaigns.length <= 1
+        ? allSessionRows
+        : [];
 
   // 6. Fetch scorecards strictly for active campaign rounds and sessions
   const scorecardByRoundId = new Map<string, ScorecardRow>();
@@ -366,9 +373,35 @@ export async function fetchCandidateProfile(
   ].filter(Boolean);
 
   if (cardFilters.length > 0) {
-    const { data: cards } = await supabase.from("scorecards").select("*").or(cardFilters.join(","));
+    let rawCards: any[] = [];
+    try {
+      const qs = new URLSearchParams();
+      if (roundIds.length > 0) qs.set("roundIds", roundIds.join(","));
+      if (sessionIds.length > 0) qs.set("sessionIds", sessionIds.join(","));
+      const apiRes = await fetch(
+        `/api/candidates/${encodeURIComponent(cand.id)}/scorecards?${qs.toString()}`,
+        { cache: "no-store" },
+      );
+      if (apiRes.ok) {
+        const json = await apiRes.json();
+        if (Array.isArray(json?.scorecards)) {
+          rawCards = json.scorecards;
+        }
+      }
+    } catch {
+      // Fall back to direct Supabase client query below
+    }
 
-    for (const raw of (cards ?? []) as any[]) {
+    if (rawCards.length === 0) {
+      const { data: cards } = await supabase
+        .from("scorecards")
+        .select("*")
+        .or(cardFilters.join(","))
+        .order("created_at", { ascending: false });
+      rawCards = (cards ?? []) as any[];
+    }
+
+    for (const raw of rawCards) {
       const criteria = raw.criteria || {};
       const sc: ScorecardRow = {
         id: raw.id,
@@ -388,8 +421,12 @@ export async function fetchCandidateProfile(
         rationale: raw.rationale ?? criteria.detailed_rationale ?? null,
       };
       if (!isSyntheticScorecard(sc)) {
-        if (raw.round_instance_id) scorecardByRoundId.set(raw.round_instance_id, sc);
-        if (raw.session_id) scorecardBySessionId.set(raw.session_id, sc);
+        if (raw.round_instance_id && !scorecardByRoundId.has(raw.round_instance_id)) {
+          scorecardByRoundId.set(raw.round_instance_id, sc);
+        }
+        if (raw.session_id && !scorecardBySessionId.has(raw.session_id)) {
+          scorecardBySessionId.set(raw.session_id, sc);
+        }
       }
     }
   }
@@ -1120,12 +1157,29 @@ export async function fetchCandidateProfile(
   });
 
   // 13. Latest scorecard strictly for active campaign round or session. Only real scores or nothing.
-  const activeRound = roundRows[roundRows.length - 1];
-  const activeSession = sessionRows[sessionRows.length - 1];
-  const latestScorecard =
-    (activeRound ? scorecardByRoundId.get(activeRound.id) : undefined) ??
-    (activeSession ? scorecardBySessionId.get(activeSession.id) : undefined) ??
-    null;
+  let latestScorecard: ScorecardRow | null = null;
+  for (let i = roundRows.length - 1; i >= 0; i--) {
+    const found = scorecardByRoundId.get(roundRows[i].id);
+    if (found) {
+      latestScorecard = found;
+      break;
+    }
+  }
+  if (!latestScorecard) {
+    for (let i = sessionRows.length - 1; i >= 0; i--) {
+      const found = scorecardBySessionId.get(sessionRows[i].id);
+      if (found) {
+        latestScorecard = found;
+        break;
+      }
+    }
+  }
+  if (!latestScorecard) {
+    latestScorecard =
+      scorecardByRoundId.values().next().value ??
+      scorecardBySessionId.values().next().value ??
+      null;
+  }
 
   // Ensure rationale is populated from decision_ledger if missing on the scorecard row
   const matchingInterviewLedger = ledgerRows.find(
