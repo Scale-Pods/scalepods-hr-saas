@@ -99,12 +99,39 @@ export const dialnexaPostCallFieldSchema = z.object({
 export const dialnexaVoiceConfigSchema = z
   .object({
     prompt: z.string().min(1, "Prompt is required"),
+    system_prompt_text: z.string().optional(),
     voice: z.string().min(1, "Voice is required"),
+    voice_id: z.string().optional(),
+    voice_model_id: z.string().optional(),
     model: z.string().optional(),
+    llm_id: z.string().optional(),
+    llm_auto: z.boolean().optional(),
     first_message: z.string().optional(),
     language: z.string().optional(),
+    language_id: z.string().optional(),
+    secondary_language_ids: z.array(z.string()).max(3).optional(),
+    speech_to_speech_english_accent: z.enum(["indian", "british", "american"]).optional(),
     max_duration_seconds: z.number().int().min(30).max(5400).optional(),
+    ring_duration_sec: z.number().min(10).max(30).optional(),
+    end_call_on_hold_sec: z.number().min(10).max(60).nullish(),
     agent_id: z.string().optional(),
+    agent_title: z.string().optional(),
+    description: z.string().optional(),
+    version_title: z.string().max(150).nullish(),
+    folder_id: z.string().optional(),
+    timezone: z.string().optional(),
+    pipeline_type: z.enum(["Cascaded", "Speech_To_Speech"]).optional(),
+    is_published: z.boolean().optional(),
+    agent_identity: z.string().optional(),
+    agent_background: z.string().optional(),
+    default_dynamic_variables: z.record(z.string()).optional(),
+
+    // Knowledge Base & Contact Memory
+    knowledge_base_ids: z.array(z.string()).optional(),
+    kb_max_chunks: z.number().int().min(1).max(10).optional(),
+    kb_min_score: z.number().min(0).max(1).optional(),
+    lead_memory_enabled: z.boolean().optional(),
+    lead_memory_save_enabled: z.boolean().optional(),
 
     // Turn-Taking & Latency (Eagerness)
     response_eagerness: z.number().min(0).max(1).optional(),
@@ -113,35 +140,47 @@ export const dialnexaVoiceConfigSchema = z
     backchanneling: z.boolean().optional(),
     backchannel_frequency: z.number().min(0).max(1).optional(),
     backchannel_keywords: z.string().optional(),
+    listening_backchannel: z.boolean().optional(),
+    listening_backchannel_frequency: z.number().min(0).max(1).optional(),
+    email_capture: z.boolean().optional(),
+    phone_capture: z.boolean().optional(),
     end_call_on_silence_sec: z.number().min(10).max(60).optional(),
     reminder_message_interval: z.number().min(0).max(30).optional(),
+    reminder_message_content: z.string().max(150).nullish(),
 
     // Acoustic & Voice Polish
     ambient_noise: z.boolean().optional(),
-    denoising_mode: z.enum(["remove_noise", "remove_noise_and_speech"]).optional(),
-    denoise_strength: z.number().min(0).max(4).optional(),
+    background_sound: z.enum(["coffee-shop", "office", "crowded-room", "contact-center"]).nullish(),
+    background_sound_volume: z.number().min(0).max(1).optional(),
+    denoising_mode: z.enum(["remove_noise", "remove_noise_and_speech"]).nullish(),
+    denoise_strength: z.number().min(0).max(4).nullish(),
     voice_speed: z.number().min(0.25).max(4.0).optional(),
     voice_pitch: z.number().min(-20).max(20).optional(),
     voice_temperature: z.number().min(0).max(2).optional(),
     voice_volume: z.number().min(-10).max(10).optional(),
+    emotion_tags_enabled: z.boolean().optional(),
     llm_temperature: z.number().min(0).max(2).optional(),
 
     // STT Transcribers & Accelerators
-    transcriber_id: z.string().optional(),
+    transcriber_auto: z.boolean().optional(),
+    transcriber_id: z.string().nullish(),
     fallback_stt_enabled: z.boolean().optional(),
-    stt_fallback_transcriber_id: z.string().optional(),
-    boosted_keywords: z.string().optional(),
+    stt_fallback_transcriber_id: z.string().nullish(),
+    stt_fallback_wait_ms: z.number().min(0).max(400).nullish(),
+    boosted_keywords: z.string().max(2000).optional(),
     boost_dynamic_variables: z.boolean().optional(),
     predictive_preprocessing_enabled: z.boolean().optional(),
     prompt_caching_enabled: z.boolean().optional(),
+    audio_cache_enabled: z.boolean().optional(),
     fallback_llm_enabled: z.boolean().optional(),
-    llm_fallback_delay_ms: z.number().min(0).optional(),
-    llm_fallback_model: z.string().optional(),
+    llm_fallback_delay_ms: z.number().min(0).max(400).nullish(),
+    llm_fallback_model: z.string().nullish(),
 
-    // Voicemail Handling
+    // Voicemail & Answering Machine Handling
     voicemail_detection: z.boolean().optional(),
     hangup_on_voicemail: z.boolean().optional(),
     voicemail_message: z.string().optional(),
+    answering_machine_handling_enabled: z.boolean().optional(),
 
     // Functions & Tools
     agent_functions: z.array(dialnexaFunctionSchema).optional(),
@@ -153,6 +192,7 @@ export const dialnexaVoiceConfigSchema = z
 
     // Post-Call Extraction Scorecard
     post_call_analysis: z.array(dialnexaPostCallFieldSchema).optional(),
+    post_call_analysis_llm_id: z.string().nullish(),
   })
   .optional();
 

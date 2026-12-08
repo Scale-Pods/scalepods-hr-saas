@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { DEFAULT_DIALNEXA_AGENT_ID, syncDialnexaAgentConfig } from "@/lib/dialnexa";
+import {
+  DEFAULT_DIALNEXA_AGENT_ID,
+  resolveWorkspaceDialnexaApiKey,
+  syncDialnexaAgentConfig,
+} from "@/lib/dialnexa";
 import { supabaseServer } from "@/lib/supabase/server";
 import { forwardTelephonyToN8n, resolveTelephonyAuth } from "@/lib/telephony-auth";
 
@@ -81,8 +85,16 @@ export async function POST(req: Request) {
       }
     }
 
+    const workspaceApiKey = await resolveWorkspaceDialnexaApiKey(authRes.auth.user.id);
     const syncResult = await syncDialnexaAgentConfig({
       agent_id: existingAgentId,
+      agent_title:
+        typeof cfg.agent_title === "string"
+          ? cfg.agent_title
+          : typeof body.agent_title === "string"
+            ? body.agent_title
+            : undefined,
+      api_key: workspaceApiKey,
       createIfMissing: !existingAgentId || existingAgentId === DEFAULT_DIALNEXA_AGENT_ID,
       voice: typeof cfg.voice === "string" ? cfg.voice : undefined,
       voice_id: typeof cfg.voice_id === "string" ? cfg.voice_id : undefined,

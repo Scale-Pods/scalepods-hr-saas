@@ -1037,7 +1037,7 @@ export const DEFAULT_POST_CALL_ANALYSIS = [
 ];
 
 export const DEFAULT_BOOSTED_KEYWORDS =
-  "ScalePods, TypeScript, React, Next.js, Node.js, Python, PostgreSQL, Supabase, AWS, microservices, REST API, GraphQL, CI/CD, Agile, notice period, CTC, compensation";
+  "ScalePods, TypeScript, React, Nextjs, Nodejs, Python, PostgreSQL, Supabase, AWS, microservices, REST API, GraphQL, CICD, Agile, notice period, CTC, compensation";
 
 export const DEFAULT_DIALNEXA_CONFIG: DialnexaVoiceConfig = {
   agent_id: "agent_Lg812J59k27OXl",
@@ -1097,3 +1097,128 @@ export const DEFAULT_DIALNEXA_CONFIG: DialnexaVoiceConfig = {
   // Post-Call Extraction Scorecard
   post_call_analysis: DEFAULT_POST_CALL_ANALYSIS,
 };
+
+export interface RecommendedDialnexaAgentPreset {
+  id: string;
+  title: string;
+  badge: string;
+  tagline: string;
+  description: string;
+  highlights: string[];
+  config: Partial<DialnexaVoiceConfig>;
+}
+
+export const RECOMMENDED_DIALNEXA_AGENTS: RecommendedDialnexaAgentPreset[] = [
+  {
+    id: "tech_screener",
+    title: "Technical Screening Engineer",
+    badge: "Most Popular",
+    tagline: "Hands-on stack, architecture & engineering depth",
+    description:
+      "Patient, deep-dive technical screener tuned for software, cloud, AI, and engineering roles.",
+    highlights: [
+      "Aditi Voice (Indian English)",
+      "GPT-4o · Deepgram STT",
+      "10 min max · Patient pacing",
+    ],
+    config: {
+      agent_title: "Technical Screening Engineer (Aditi)",
+      description: "Technical stack, architecture, debugging, and notice period phone screener.",
+      voice: "aditi",
+      model: "gpt-4o",
+      llm_auto: true,
+      llm_temperature: 0.3,
+      transcriber_auto: true,
+      transcriber_id: "trs_deepgram_nova_2",
+      response_eagerness: 0.1,
+      interruption_sensitivity: 0.4,
+      max_duration_seconds: 600,
+      end_call_on_silence_sec: 20,
+      prompt: DIALNEXA_TEMPLATES[1].prompt,
+      first_message: DIALNEXA_TEMPLATES[1].first_message,
+    },
+  },
+  {
+    id: "general_recruiter",
+    title: "General Pre-Screen Recruiter",
+    badge: "Fast Triage",
+    tagline: "Work history, notice period, location & compensation",
+    description:
+      "Crisp 5-minute qualification call ideal for high-volume initial screening across any department.",
+    highlights: [
+      "Rohan Voice (Corporate Indian)",
+      "GPT-4o Mini · Low Latency",
+      "5 min max · Direct flow",
+    ],
+    config: {
+      agent_title: "General Pre-Screen Recruiter (Rohan)",
+      description: "Fast initial qualification covering background, availability, and CTC.",
+      voice: "rohan",
+      model: "gpt-4o-mini",
+      llm_auto: true,
+      llm_temperature: 0.4,
+      transcriber_auto: true,
+      transcriber_id: "trs_deepgram_nova_2",
+      response_eagerness: 0.15,
+      interruption_sensitivity: 0.5,
+      max_duration_seconds: 300,
+      end_call_on_silence_sec: 20,
+      prompt: DIALNEXA_TEMPLATES[0].prompt,
+      first_message: DIALNEXA_TEMPLATES[0].first_message,
+    },
+  },
+  {
+    id: "culture_specialist",
+    title: "Culture & Availability Specialist",
+    badge: "People Ops",
+    tagline: "Collaboration, ownership, communication & work style",
+    description:
+      "Warm, reflective conversationalist built to evaluate team dynamics, feedback handling, and role alignment.",
+    highlights: ["Ananya Voice (Warm Indian)", "Claude 3.5 · Soniox STT", "8 min max · Empathetic"],
+    config: {
+      agent_title: "Culture & Availability Specialist (Ananya)",
+      description: "Assesses team collaboration, communication clarity, and schedule fit.",
+      voice: "ananya",
+      model: "claude-3-5-sonnet",
+      llm_auto: true,
+      llm_temperature: 0.5,
+      transcriber_auto: true,
+      transcriber_id: "trs_soniox",
+      response_eagerness: 0.1,
+      interruption_sensitivity: 0.35,
+      max_duration_seconds: 480,
+      end_call_on_silence_sec: 25,
+      prompt: DIALNEXA_TEMPLATES[2].prompt,
+      first_message: DIALNEXA_TEMPLATES[2].first_message,
+    },
+  },
+  {
+    id: "sales_recruiter",
+    title: "Sales & Growth Recruiter",
+    badge: "GTM & Revenue",
+    tagline: "Pitch delivery, quota attainment & objection handling",
+    description:
+      "Confident, high-energy screener tailored for SDR, AE, Partnerships, and Business Development hiring.",
+    highlights: [
+      "Kabir Voice (Confident Indian)",
+      "GPT-4o Mini · Deepgram STT",
+      "6 min max · Energetic",
+    ],
+    config: {
+      agent_title: "Sales & Growth Recruiter (Kabir)",
+      description: "Evaluates quota achievement, sales cycle length, and objection handling.",
+      voice: "kabir",
+      model: "gpt-4o-mini",
+      llm_auto: true,
+      llm_temperature: 0.5,
+      transcriber_auto: true,
+      transcriber_id: "trs_deepgram_nova_2",
+      response_eagerness: 0.3,
+      interruption_sensitivity: 0.55,
+      max_duration_seconds: 360,
+      end_call_on_silence_sec: 20,
+      prompt: DIALNEXA_TEMPLATES[3].prompt,
+      first_message: DIALNEXA_TEMPLATES[3].first_message,
+    },
+  },
+];

@@ -170,21 +170,83 @@ export function resolveDialnexaVoiceId(voice?: string): string | undefined {
 
 export interface SyncDialnexaAgentParams {
   agent_id?: string;
+  agent_title?: string;
+  description?: string;
+  version_title?: string | null;
+  folder_id?: string;
+  timezone?: string;
+  pipeline_type?: "Cascaded" | "Speech_To_Speech";
+  is_published?: boolean;
   api_key?: string;
   createIfMissing?: boolean;
+  preserve_raw_prompt?: boolean;
   voice?: string;
   voice_id?: string;
+  voice_model_id?: string;
   voice_speed?: number;
   voice_pitch?: number;
   voice_temperature?: number;
+  voice_volume?: number;
+  emotion_tags_enabled?: boolean;
+  model?: string;
+  llm_id?: string;
+  llm_auto?: boolean;
+  llm_temperature?: number;
+  language?: string;
+  language_id?: string;
+  secondary_language_ids?: string[];
+  speech_to_speech_english_accent?: "indian" | "british" | "american";
   prompt?: string;
+  system_prompt_text?: string;
   first_message?: string;
+  agent_identity?: string;
+  agent_background?: string;
+  default_dynamic_variables?: Record<string, string>;
+  knowledge_base_ids?: string[];
+  kb_max_chunks?: number;
+  kb_min_score?: number;
+  lead_memory_enabled?: boolean;
+  lead_memory_save_enabled?: boolean;
   response_eagerness?: number;
   responsiveness?: number;
   interruption_sensitivity?: number;
+  backchanneling?: boolean;
+  backchannel_frequency?: number;
+  backchannel_keywords?: string;
+  listening_backchannel?: boolean;
+  listening_backchannel_frequency?: number;
+  email_capture?: boolean;
+  phone_capture?: boolean;
   max_duration_seconds?: number;
   end_call_on_silence_sec?: number;
+  end_call_on_hold_sec?: number | null;
+  ring_duration_sec?: number;
+  reminder_message_interval?: number;
+  reminder_message_content?: string | null;
   ambient_noise?: boolean;
+  background_sound?: "coffee-shop" | "office" | "crowded-room" | "contact-center" | null;
+  background_sound_volume?: number;
+  denoising_mode?: "remove_noise" | "remove_noise_and_speech" | null;
+  denoise_strength?: number | null;
+  transcriber_auto?: boolean;
+  transcriber_id?: string | null;
+  fallback_stt_enabled?: boolean;
+  stt_fallback_transcriber_id?: string | null;
+  stt_fallback_wait_ms?: number | null;
+  boosted_keywords?: string;
+  boost_dynamic_variables?: boolean;
+  predictive_preprocessing_enabled?: boolean;
+  prompt_caching_enabled?: boolean;
+  fallback_llm_enabled?: boolean;
+  llm_fallback_delay_ms?: number | null;
+  llm_fallback_model?: string | null;
+  voicemail_detection?: boolean;
+  hangup_on_voicemail?: boolean;
+  voicemail_message?: string;
+  answering_machine_handling_enabled?: boolean;
+  agent_functions?: unknown[];
+  post_call_analysis?: unknown[];
+  post_call_analysis_llm_id?: string | null;
   candidate_name?: string;
   role_title?: string;
   company_name?: string;
@@ -198,6 +260,7 @@ export interface SyncDialnexaAgentParams {
   from_phone_number?: string;
   from_number?: string;
   caller_id?: string;
+  phone_number_id?: string;
 }
 
 export interface SyncDialnexaAgentResult {
@@ -239,6 +302,30 @@ export function interpolateDialnexaVariables(
 }
 
 /**
+ * Sanitizes boosted_keywords for DialNexa's v1 API rule:
+ * letters, numbers, and spaces only; up to 100 unique terms, 50 chars/term, 2000 chars total.
+ */
+export function sanitizeBoostedKeywords(raw?: string | null): string {
+  if (!raw || typeof raw !== "string") return "";
+  const seen = new Set<string>();
+  const terms: string[] = [];
+  for (const part of raw.split(",")) {
+    const cleaned = part
+      .replace(/[^a-zA-Z0-9\s]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 50);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    terms.push(cleaned);
+    if (terms.length >= 100) break;
+  }
+  return terms.join(", ").slice(0, 2000);
+}
+
+/**
  * Synchronizes the agent prompt, greeting, selected voice, and conversation settings to DialNexa.
  * DialNexa requires updating the agent via PATCH /v1/agents/{agent_id} with is_published: true
  * so that outbound telephony places calls with the active voice and screening prompt.
@@ -248,6 +335,28 @@ function buildDialnexaAgentPayload(params: SyncDialnexaAgentParams) {
   const role = params.role_title?.trim() || "Open Position";
   const selectedVoiceKey = params.voice || params.voice_id;
   const agentName = getDialnexaVoiceName(selectedVoiceKey);
+
+  const resolvedVoiceId =
+    (params.voice ? resolveDialnexaVoiceId(params.voice) : undefined) ||
+    (params.voice_id ? resolveDialnexaVoiceId(params.voice_id) : undefined) ||
+    (params.voice_id?.startsWith("voice_") ? params.voice_id : undefined) ||
+    (params.voice?.startsWith("voice_") ? params.voice : undefined) ||
+    DIALNEXA_VOICE_ID_MAP.aditi ||
+    "voice_94226a7ff47a43";
+
+  if (params.preserve_raw_prompt) {
+    let welcomeMsg =
+      params.first_message?.trim() ||
+      `Hi {{candidate_name}}, this is ${agentName} calling from {{company_name}} regarding your {{job_title}} application. Do you have a few minutes?`;
+    if (welcomeMsg.length > 240) {
+      const trimmed = welcomeMsg.slice(0, 235).replace(/[,;:\s]+[^\s]*$/, "");
+      welcomeMsg = `${trimmed}...`;
+    }
+    const fullPrompt =
+      params.prompt?.trim() ||
+      `You are ${agentName}, an AI Talent Screener representing {{company_name}} conducting a preliminary voice screening phone call with candidate {{candidate_name}} for the {{job_title}} position.`;
+    return { agentName, role, welcomeMsg, fullPrompt, resolvedVoiceId };
+  }
 
   let welcomeMsg = params.first_message?.trim() || "";
   if (!welcomeMsg) {
@@ -350,17 +459,56 @@ function buildDialnexaAgentPayload(params: SyncDialnexaAgentParams) {
     }
   }
 
-  fullPrompt += `\n\nInstructions for Telephony Call:\n- NEVER RE-INTRODUCE YOURSELF: Your opening greeting and self-introduction were ALREADY spoken to the candidate when the call connected. Do NOT introduce yourself again. NEVER say your name again, do NOT repeat your company name, and NEVER ask "do you have a few minutes?" or "is now a good time?" again. Acknowledge the candidate's confirmation in 2-4 words and immediately proceed to question 1.\n- STRICT CONFIGURED TOPICS ONLY: You must ONLY discuss the specific topics configured for this interview. You are strictly forbidden from bringing up unlisted questions, unlisted technical tools, unlisted criteria, or expanding the interview scope beyond the configured topics.\n- CRISP CALL CONCLUSION (NO FADING OR CUTOFF): When concluding the call, speak a short, confident, and audible farewell sentence (under 15-20 words) ending with a firm period or exclamation mark (e.g. "Thank you for your time today, {{candidate_name}}! Our recruiting team will review our notes and reach out via email. Have a great day, goodbye!"). NEVER trail off with ellipsis ("..."), trailing dashes, or quiet murmurs. Ensure speech remains clear, audible, and complete through the word "goodbye!".\n- Address the candidate warmly by their dynamic variable name {{candidate_name}}.\n- Keep all responses conversational, concise (1-2 sentences), and ask one question at a time.\n- Under no circumstances address the candidate as Gandla Manish unless their name is explicitly Gandla Manish.`;
-
-  const resolvedVoiceId =
-    (params.voice ? resolveDialnexaVoiceId(params.voice) : undefined) ||
-    (params.voice_id ? resolveDialnexaVoiceId(params.voice_id) : undefined) ||
-    (params.voice_id?.startsWith("voice_") ? params.voice_id : undefined) ||
-    (params.voice?.startsWith("voice_") ? params.voice : undefined) ||
-    DIALNEXA_VOICE_ID_MAP.aditi ||
-    "voice_94226a7ff47a43";
+  if (!fullPrompt.includes("Instructions for Telephony Call:")) {
+    fullPrompt += `\n\nInstructions for Telephony Call:\n- NEVER RE-INTRODUCE YOURSELF: Your opening greeting and self-introduction were ALREADY spoken to the candidate when the call connected. Do NOT introduce yourself again. NEVER say your name again, do NOT repeat your company name, and NEVER ask "do you have a few minutes?" or "is now a good time?" again. Acknowledge the candidate's confirmation in 2-4 words and immediately proceed to question 1.\n- STRICT CONFIGURED TOPICS ONLY: You must ONLY discuss the specific topics configured for this interview. You are strictly forbidden from bringing up unlisted questions, unlisted technical tools, unlisted criteria, or expanding the interview scope beyond the configured topics.\n- CRISP CALL CONCLUSION (NO FADING OR CUTOFF): When concluding the call, speak a short, confident, and audible farewell sentence (under 15-20 words) ending with a firm period or exclamation mark (e.g. "Thank you for your time today, {{candidate_name}}! Our recruiting team will review our notes and reach out via email. Have a great day, goodbye!"). NEVER trail off with ellipsis ("..."), trailing dashes, or quiet murmurs. Ensure speech remains clear, audible, and complete through the word "goodbye!".\n- Address the candidate warmly by their dynamic variable name {{candidate_name}}.\n- Keep all responses conversational, concise (1-2 sentences), and ask one question at a time.\n- Under no circumstances address the candidate as Gandla Manish unless their name is explicitly Gandla Manish.`;
+  }
 
   return { agentName, role, welcomeMsg, fullPrompt, resolvedVoiceId };
+}
+
+/**
+ * Resolves the workspace's DialNexa API key from encrypted `dialnexa_credentials`
+ * (using the exact AES-256-GCM format as n8n Flow 21), falling back to env/default key.
+ */
+export async function resolveWorkspaceDialnexaApiKey(accountId?: string | null): Promise<string> {
+  const fallback = process.env.DIALNEXA_API_KEY || DEFAULT_DIALNEXA_API_KEY;
+  if (!accountId || !/^[0-9a-f-]{36}$/i.test(accountId)) return fallback;
+
+  try {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!url || !serviceKey) return fallback;
+
+    const { createClient } = await import("@supabase/supabase-js");
+    const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+    const { data: row } = await admin
+      .from("dialnexa_credentials")
+      .select("api_key_ciphertext, api_key_iv, api_key_tag")
+      .eq("account_id", accountId)
+      .maybeSingle();
+
+    if (!row?.api_key_ciphertext || !row?.api_key_iv || !row?.api_key_tag) {
+      return fallback;
+    }
+
+    const crypto = await import("node:crypto");
+    const rawEncKey = (
+      process.env.TELEPHONY_ENCRYPTION_KEY || "scalepods-dialnexa-32byte-key!!"
+    ).trim();
+    const keyBytes = /^[0-9a-f]{64}$/i.test(rawEncKey)
+      ? Buffer.from(rawEncKey, "hex")
+      : crypto.createHash("sha256").update(rawEncKey, "utf8").digest();
+
+    const iv = Buffer.from(row.api_key_iv, "hex");
+    const ct = Buffer.from(row.api_key_ciphertext, "hex");
+    const tag = Buffer.from(row.api_key_tag, "hex");
+    const decipher = crypto.createDecipheriv("aes-256-gcm", keyBytes, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
+    return decrypted || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 /**
@@ -383,14 +531,15 @@ export async function syncDialnexaAgentConfig(
   const apiKey = params.api_key || process.env.DIALNEXA_API_KEY || DEFAULT_DIALNEXA_API_KEY;
   const { agentName, role, welcomeMsg, fullPrompt, resolvedVoiceId } =
     buildDialnexaAgentPayload(params);
+  const agentTitle = (params.agent_title?.trim() || `${role} (${agentName})`).slice(0, 70);
 
   const shouldCreate =
     Boolean(params.createIfMissing) &&
     (!params.agent_id || params.agent_id === DEFAULT_DIALNEXA_AGENT_ID);
   let agentId = shouldCreate ? "" : params.agent_id || DEFAULT_DIALNEXA_AGENT_ID;
 
-  let outboundFromNumber = DEFAULT_DIALNEXA_OUTBOUND_FROM_NUMBER;
-  let outboundPhoneNumberId = DEFAULT_DIALNEXA_PHONE_NUMBER_ID;
+  let outboundFromNumber = params.outbound_from_number || DEFAULT_DIALNEXA_OUTBOUND_FROM_NUMBER;
+  let outboundPhoneNumberId = params.phone_number_id || DEFAULT_DIALNEXA_PHONE_NUMBER_ID;
 
   try {
     // 1. Create a new dedicated agent when requested and none exists yet, otherwise fetch version
@@ -405,7 +554,7 @@ export async function syncDialnexaAgentConfig(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          title: `${role} (${agentName})`.slice(0, 70),
+          title: agentTitle,
           prompt_text: fullPrompt,
           welcome_message: welcomeMsg,
           voice_id: resolvedVoiceId,
@@ -494,58 +643,280 @@ export async function syncDialnexaAgentConfig(
     }
 
     const buildPatchBody = (vNum: number): Record<string, unknown> => {
+      const resolvedVersionTitle =
+        typeof params.version_title === "string" && params.version_title.trim()
+          ? params.version_title.trim().slice(0, 150)
+          : `${agentName} - ${role}`.slice(0, 150);
+
       const body: Record<string, unknown> = {
         version_number: vNum,
-        version_title: `${agentName} - ${role}`,
-        title: `${agentName} (${role})`,
-        is_published: true, // Must be published for DialNexa outbound calls to execute this prompt and voice
-        conversation_start_type: "agent", // DialNexa treats greeting as opening agent turn to avoid duplicate greetings
+        version_title: resolvedVersionTitle,
+        title: agentTitle,
+        is_published: params.is_published ?? true, // Must be published for DialNexa outbound calls unless draft-only requested
         voice_id: resolvedVoiceId,
-        voice_model_id: "mfl4be3m9z3xd4", // Eleven Flash v2.5 model is required for DialNexa outbound telephony SIP audio streams
         prompt_text: fullPrompt,
         welcome_message: welcomeMsg,
         boost_dynamic_variables: true,
       };
 
+      if (params.voice_model_id?.trim()) {
+        body.voice_model_id = params.voice_model_id.trim();
+      } else if (Object.values(DIALNEXA_VOICE_ID_MAP).includes(resolvedVoiceId)) {
+        body.voice_model_id = "mfl4be3m9z3xd4";
+      }
+
+      if (typeof params.description === "string" && params.description.trim()) {
+        body.description = params.description.trim();
+      }
+      if (typeof params.folder_id === "string" && params.folder_id.trim()) {
+        body.folder_id = params.folder_id.trim();
+      }
+      if (typeof params.timezone === "string" && params.timezone.trim()) {
+        body.timezone = params.timezone.trim();
+      }
+      if (params.pipeline_type) {
+        body.pipeline_type = params.pipeline_type;
+      }
+      if (typeof params.system_prompt_text === "string" && params.system_prompt_text.trim()) {
+        body.system_prompt_text = params.system_prompt_text.trim();
+      }
+      if (typeof params.agent_identity === "string" && params.agent_identity.trim()) {
+        body.agent_identity = params.agent_identity.trim();
+      }
+      if (typeof params.agent_background === "string" && params.agent_background.trim()) {
+        body.agent_background = params.agent_background.trim();
+      }
+      if (
+        params.default_dynamic_variables &&
+        typeof params.default_dynamic_variables === "object" &&
+        Object.keys(params.default_dynamic_variables).length > 0
+      ) {
+        body.default_dynamic_variables = params.default_dynamic_variables;
+      }
+
+      if (typeof params.language_id === "string" && params.language_id.trim()) {
+        body.language_id = params.language_id.trim();
+      }
+      if (
+        Array.isArray(params.secondary_language_ids) &&
+        (!shouldCreate || params.secondary_language_ids.length > 0)
+      ) {
+        body.secondary_language_ids = params.secondary_language_ids.slice(0, 3);
+      }
+      if (params.pipeline_type === "Speech_To_Speech" && params.speech_to_speech_english_accent) {
+        body.speech_to_speech_english_accent = params.speech_to_speech_english_accent;
+      }
+
+      if (
+        params.pipeline_type !== "Speech_To_Speech" &&
+        Array.isArray(params.knowledge_base_ids) &&
+        (!shouldCreate || params.knowledge_base_ids.length > 0)
+      ) {
+        body.knowledge_base_ids = params.knowledge_base_ids;
+      }
+      if (typeof params.kb_max_chunks === "number") {
+        body.kb_max_chunks = Math.max(1, Math.min(10, Math.round(params.kb_max_chunks)));
+      }
+      if (typeof params.kb_min_score === "number") {
+        body.kb_min_score = Math.max(0, Math.min(1, params.kb_min_score));
+      }
+      if (typeof params.lead_memory_enabled === "boolean") {
+        body.lead_memory_enabled = params.lead_memory_enabled;
+      }
+      if (typeof params.lead_memory_save_enabled === "boolean") {
+        body.lead_memory_save_enabled = params.lead_memory_save_enabled;
+      }
+
       if (typeof params.voice_speed === "number" && params.voice_speed > 0) {
-        body.voice_speed = params.voice_speed;
+        body.voice_speed = Math.max(0.25, Math.min(4, params.voice_speed));
       }
-
       if (typeof params.voice_pitch === "number") {
-        body.voice_pitch = params.voice_pitch;
+        body.voice_pitch = Math.max(-20, Math.min(20, params.voice_pitch));
       }
-
-      if (typeof params.voice_temperature === "number" && params.voice_temperature > 0) {
-        body.voice_temperature = params.voice_temperature;
+      if (typeof params.voice_temperature === "number" && params.voice_temperature >= 0) {
+        body.voice_temperature = Math.max(0, Math.min(2, params.voice_temperature));
       } else {
         body.voice_temperature = 0.65;
       }
+      if (!params.preserve_raw_prompt) {
+        body.voice_volume = typeof params.voice_volume === "number" ? params.voice_volume : 0.5;
+      }
+      if (typeof params.emotion_tags_enabled === "boolean") {
+        body.emotion_tags_enabled = params.emotion_tags_enabled;
+      }
 
-      // Positive volume baseline to prevent carrier attenuation
-      body.voice_volume = 0.5;
+      if (params.llm_auto === true) {
+        body.llm_auto = true;
+      } else {
+        if (typeof params.llm_id === "string" && params.llm_id.trim().startsWith("llm_")) {
+          body.llm_id = params.llm_id.trim();
+        }
+        const hasValidFallbackLlm =
+          typeof params.llm_fallback_model === "string" &&
+          params.llm_fallback_model.trim().startsWith("llm_");
+        if (typeof params.fallback_llm_enabled === "boolean") {
+          body.fallback_llm_enabled = params.fallback_llm_enabled && hasValidFallbackLlm;
+        }
+        if (hasValidFallbackLlm && params.llm_fallback_model) {
+          body.llm_fallback_model = params.llm_fallback_model.trim();
+        }
+        if (hasValidFallbackLlm && typeof params.llm_fallback_delay_ms === "number") {
+          body.llm_fallback_delay_ms = Math.max(
+            0,
+            Math.min(400, Math.round(params.llm_fallback_delay_ms)),
+          );
+        }
+      }
+
+      if (typeof params.llm_temperature === "number") {
+        body.llm_temperature = Math.max(0, Math.min(2, params.llm_temperature));
+      }
 
       if (typeof params.response_eagerness === "number") {
-        body.response_eagerness = params.response_eagerness;
+        body.response_eagerness = Math.max(0, Math.min(1, params.response_eagerness));
       }
-
       if (typeof params.responsiveness === "number") {
-        body.responsiveness = params.responsiveness;
+        body.responsiveness = Math.max(0, Math.min(1, params.responsiveness));
+      }
+      if (typeof params.interruption_sensitivity === "number") {
+        body.interruption_sensitivity = Math.max(0, Math.min(1, params.interruption_sensitivity));
       }
 
-      if (typeof params.interruption_sensitivity === "number") {
-        body.interruption_sensitivity = params.interruption_sensitivity;
+      const backchannelEnabled =
+        typeof params.listening_backchannel === "boolean"
+          ? params.listening_backchannel
+          : params.backchanneling;
+      if (typeof backchannelEnabled === "boolean") {
+        body.listening_backchannel = backchannelEnabled;
+      }
+      const backchannelFreq =
+        typeof params.listening_backchannel_frequency === "number"
+          ? params.listening_backchannel_frequency
+          : params.backchannel_frequency;
+      if (typeof backchannelFreq === "number") {
+        body.listening_backchannel_frequency = Math.max(0, Math.min(1, backchannelFreq));
+      }
+      if (typeof params.email_capture === "boolean") {
+        body.email_capture = params.email_capture;
+      }
+      if (typeof params.phone_capture === "boolean") {
+        body.phone_capture = params.phone_capture;
       }
 
       if (typeof params.max_duration_seconds === "number" && params.max_duration_seconds > 0) {
-        body.max_call_duration_sec = params.max_duration_seconds;
+        const cap = params.pipeline_type === "Speech_To_Speech" ? 3600 : 5400;
+        body.max_call_duration_sec = Math.max(60, Math.min(cap, params.max_duration_seconds));
       }
-
+      if (typeof params.ring_duration_sec === "number") {
+        body.ring_duration_sec = Math.max(10, Math.min(30, Math.round(params.ring_duration_sec)));
+      }
+      if (typeof params.reminder_message_interval === "number") {
+        body.reminder_message_interval = Math.max(0, params.reminder_message_interval);
+      }
+      if (
+        typeof params.reminder_message_content === "string" &&
+        params.reminder_message_content.trim()
+      ) {
+        body.reminder_message_content = params.reminder_message_content.trim().slice(0, 150);
+      }
       if (typeof params.end_call_on_silence_sec === "number") {
-        body.end_call_on_silence_sec = params.end_call_on_silence_sec;
+        const minSilence =
+          typeof params.reminder_message_interval === "number" &&
+          params.reminder_message_interval > 0
+            ? Math.max(15, params.reminder_message_interval + 5)
+            : 15;
+        body.end_call_on_silence_sec = Math.max(
+          minSilence,
+          Math.min(30, params.end_call_on_silence_sec),
+        );
+      }
+      if (typeof params.end_call_on_hold_sec === "number") {
+        body.end_call_on_hold_sec = Math.max(10, Math.min(60, params.end_call_on_hold_sec));
       }
 
       if (typeof params.ambient_noise === "boolean") {
         body.ambient_noise = params.ambient_noise;
+      }
+      if (params.background_sound !== undefined) {
+        body.background_sound = params.background_sound;
+      }
+      if (typeof params.background_sound_volume === "number") {
+        body.background_sound_volume = Math.max(0, Math.min(1, params.background_sound_volume));
+      }
+      if (params.denoising_mode !== undefined) {
+        body.denoising_mode = params.denoising_mode;
+      }
+      if (params.denoise_strength === null || typeof params.denoise_strength === "number") {
+        body.denoise_strength =
+          params.denoise_strength === null
+            ? null
+            : Math.max(0, Math.min(4, params.denoise_strength));
+      }
+
+      if (params.transcriber_auto === true) {
+        body.transcriber_auto = true;
+      } else {
+        if (params.transcriber_id !== undefined) {
+          body.transcriber_id = params.transcriber_id;
+        }
+        if (typeof params.fallback_stt_enabled === "boolean") {
+          body.fallback_stt_enabled = params.fallback_stt_enabled;
+        }
+        if (params.stt_fallback_transcriber_id !== undefined) {
+          body.stt_fallback_transcriber_id = params.stt_fallback_transcriber_id;
+        }
+        if (
+          params.stt_fallback_wait_ms === null ||
+          typeof params.stt_fallback_wait_ms === "number"
+        ) {
+          body.stt_fallback_wait_ms =
+            params.stt_fallback_wait_ms === null
+              ? null
+              : Math.max(0, Math.min(400, Math.round(params.stt_fallback_wait_ms)));
+        }
+      }
+
+      if (typeof params.boost_dynamic_variables === "boolean") {
+        body.boost_dynamic_variables = params.boost_dynamic_variables;
+      }
+      if (typeof params.boosted_keywords === "string") {
+        const kw = sanitizeBoostedKeywords(params.boosted_keywords);
+        if (kw) {
+          body.boosted_keywords = kw;
+        }
+      }
+      // Note: DialNexa returns 403 if predictive_preprocessing_enabled is explicitly set to false
+      if (params.predictive_preprocessing_enabled === true) {
+        body.predictive_preprocessing_enabled = true;
+      }
+
+      if (typeof params.voicemail_detection === "boolean") {
+        body.voicemail_detection = params.voicemail_detection;
+      }
+      if (typeof params.hangup_on_voicemail === "boolean") {
+        body.hangup_on_voicemail = params.hangup_on_voicemail;
+      }
+      if (typeof params.voicemail_message === "string" && params.voicemail_message.trim()) {
+        body.voicemail_message = params.voicemail_message.trim();
+      }
+      if (
+        params.pipeline_type !== "Speech_To_Speech" &&
+        typeof params.answering_machine_handling_enabled === "boolean"
+      ) {
+        body.answering_machine_handling_enabled = params.answering_machine_handling_enabled;
+      }
+
+      if (Array.isArray(params.agent_functions)) {
+        body.agent_functions = params.agent_functions;
+      }
+      if (Array.isArray(params.post_call_analysis)) {
+        body.post_call_analysis = params.post_call_analysis;
+      }
+      if (
+        params.post_call_analysis_llm_id !== undefined &&
+        (params.post_call_analysis_llm_id !== null || !shouldCreate)
+      ) {
+        body.post_call_analysis_llm_id = params.post_call_analysis_llm_id;
       }
 
       return body;
@@ -561,7 +932,8 @@ export async function syncDialnexaAgentConfig(
       body: JSON.stringify(buildPatchBody(targetVersion)),
     });
 
-    let patchData: { message?: string; error?: string; data?: { id?: string } } = {};
+    let patchData: { message?: string; error?: string; errors?: string[]; data?: { id?: string } } =
+      {};
     const parseRes = async (r: Response) => {
       try {
         return (await r.json()) as typeof patchData;
@@ -596,6 +968,9 @@ export async function syncDialnexaAgentConfig(
 
     if (!patchRes.ok) {
       const errMsg =
+        (Array.isArray(patchData.errors) && patchData.errors.length > 0
+          ? patchData.errors.join(", ")
+          : undefined) ||
         patchData.message ||
         patchData.error ||
         `DialNexa PATCH failed with HTTP ${patchRes.status}`;
@@ -615,6 +990,24 @@ export async function syncDialnexaAgentConfig(
         }
       )?.data?.current_version_number || targetVersion,
     );
+
+    if (params.phone_number_id?.trim()) {
+      try {
+        await fetch(`https://api.dialnexa.com/v1/agents/${agentId}/phone-numbers`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            phone_number_id: params.phone_number_id.trim(),
+            direction: "outbound",
+          }),
+        });
+      } catch {
+        // Non-blocking: agent is still created/updated even if phone number is already attached
+      }
+    }
 
     return {
       success: true,

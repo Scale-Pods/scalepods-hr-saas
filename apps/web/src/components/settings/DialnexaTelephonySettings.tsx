@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bot,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -16,6 +17,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DialnexaAgentStudio } from "@/components/settings/DialnexaAgentStudio";
 import { showErrorToast, showToast } from "@/components/shared/TierLimitToast";
 import {
   AlertDialog,
@@ -142,9 +144,11 @@ function formatCountryLabel(countryIso?: string | null): string {
 export function DialnexaTelephonySettings({
   accessToken,
   onStatusChange,
+  onAgentsChange,
 }: {
   accessToken?: string;
   onStatusChange?: (connected: boolean, numbersCount: number) => void;
+  onAgentsChange?: (agentsCount: number) => void;
 }) {
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
@@ -160,6 +164,7 @@ export function DialnexaTelephonySettings({
   const [syncingNumbers, setSyncingNumbers] = useState(false);
 
   const [activeTab, setActiveTab] = useState<NumberTab>("existing");
+  const [mainTab, setMainTab] = useState<"agents" | "numbers" | "connection">("agents");
 
   // Buy Plivo Number state
   const [searchCountry, setSearchCountry] = useState("IN");
@@ -407,141 +412,181 @@ export function DialnexaTelephonySettings({
 
   return (
     <div className="space-y-5">
+      {/* Sub-Tabs when DialNexa is Connected */}
+      {connected && (
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-1">
+          <Button
+            type="button"
+            size="sm"
+            variant={mainTab === "agents" ? "default" : "ghost"}
+            onClick={() => setMainTab("agents")}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <Bot className="h-3.5 w-3.5" />
+            Voice Agents
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mainTab === "numbers" ? "default" : "ghost"}
+            onClick={() => setMainTab("numbers")}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <Phone className="h-3.5 w-3.5" />
+            Phone Numbers ({numbers.length})
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mainTab === "connection" ? "default" : "ghost"}
+            onClick={() => setMainTab("connection")}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <KeyRound className="h-3.5 w-3.5" />
+            Account &amp; Key
+          </Button>
+        </div>
+      )}
+
       {/* Manual Account Setup Guide */}
-      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-4">
-        <button
-          type="button"
-          onClick={() => setShowGuide((prev) => !prev)}
-          className="flex w-full items-center justify-between text-left"
-        >
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-            <span className="text-sm font-semibold text-[var(--text-primary)]">
-              DialNexa Account Setup Guide
-            </span>
-          </div>
-          {showGuide ? (
-            <ChevronUp className="h-4 w-4 text-[var(--text-secondary)]" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-[var(--text-secondary)]" />
-          )}
-        </button>
+      {(!connected || mainTab === "connection") && (
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-1)] p-4">
+          <button
+            type="button"
+            onClick={() => setShowGuide((prev) => !prev)}
+            className="flex w-full items-center justify-between text-left"
+          >
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
+              <span className="text-sm font-semibold text-[var(--text-primary)]">
+                DialNexa Account Setup Guide
+              </span>
+            </div>
+            {showGuide ? (
+              <ChevronUp className="h-4 w-4 text-[var(--text-secondary)]" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-[var(--text-secondary)]" />
+            )}
+          </button>
 
-        {showGuide && (
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
-              <div className="text-xs font-semibold text-[var(--accent)]">
-                Step 1 · Create Account
+          {showGuide && (
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
+                <div className="text-xs font-semibold text-[var(--accent)]">
+                  Step 1 · Create Account
+                </div>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Create your account on DialNexa and verify your email address.
+                </p>
+                <a
+                  href="https://app.dialnexa.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline"
+                >
+                  Open DialNexa <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Create your account on DialNexa and verify your email address.
-              </p>
-              <a
-                href="https://app.dialnexa.com"
-                target="_blank"
-                rel="noreferrer"
-                className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline"
-              >
-                Open DialNexa <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-            <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
-              <div className="text-xs font-semibold text-[var(--accent)]">
-                Step 2 · Add Credits & Countries
+              <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
+                <div className="text-xs font-semibold text-[var(--accent)]">
+                  Step 2 · Add Credits & Countries
+                </div>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Add balance to your DialNexa wallet and enable the countries you want to call
+                  (such as India or the US).
+                </p>
               </div>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Add balance to your DialNexa wallet and enable the countries you want to call (such
-                as India or the US).
-              </p>
-            </div>
-            <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
-              <div className="text-xs font-semibold text-[var(--accent)]">
-                Step 3 · Complete Verification
+              <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
+                <div className="text-xs font-semibold text-[var(--accent)]">
+                  Step 3 · Complete Verification
+                </div>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  To buy new India (+91) numbers, submit your business verification documents in
+                  DialNexa first.
+                </p>
               </div>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                To buy new India (+91) numbers, submit your business verification documents in
-                DialNexa first.
-              </p>
-            </div>
-            <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
-              <div className="text-xs font-semibold text-[var(--accent)]">
-                Step 4 · Copy Your Key
+              <div className="rounded-md border border-[var(--border)] bg-[var(--surface-0)] p-3">
+                <div className="text-xs font-semibold text-[var(--accent)]">
+                  Step 4 · Copy Your Key
+                </div>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  In DialNexa, go to <strong>Settings → API Keys</strong>, create a key, and paste
+                  it below.
+                </p>
               </div>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                In DialNexa, go to <strong>Settings → API Keys</strong>, create a key, and paste it
-                below.
-              </p>
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* API Key Connection Card */}
-      <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <KeyRound className="h-4 w-4 text-[var(--accent)]" />
-            <div>
-              <div className="flex items-center gap-2">
-                <h4 className="text-sm font-semibold text-[var(--text-primary)]">
-                  DialNexa Account Key
-                </h4>
-                {connected ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">
-                    <CheckCircle2 className="h-3 w-3" /> Connected
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-400">
-                    Not Connected
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {connected && connection?.key_hint
-                  ? `Your account key is saved securely (${connection.key_hint}).`
-                  : "Paste your DialNexa key below. It is saved securely and never shown again."}
-              </p>
-            </div>
-          </div>
-
-          {connected && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setShowKeyForm((prev) => !prev)}
-            >
-              {showKeyForm ? "Cancel" : "Update Key"}
-            </Button>
           )}
         </div>
+      )}
 
-        {(showKeyForm || !connected) && (
-          <form onSubmit={handleConnect} className="mt-3 flex flex-col gap-2 sm:flex-row">
-            <Input
-              type="password"
-              value={apiKeyInput}
-              onChange={(e) => setApiKeyInput(e.target.value)}
-              placeholder="Paste your DialNexa key here"
-              autoComplete="off"
-              className="flex-1"
-            />
-            <Button type="submit" disabled={connecting}>
-              {connecting ? (
-                <>
-                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                "Save Key"
-              )}
-            </Button>
-          </form>
-        )}
-      </div>
+      {/* API Key Connection Card */}
+      {(!connected || mainTab === "connection") && (
+        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <KeyRound className="h-4 w-4 text-[var(--accent)]" />
+              <div>
+                <div className="flex items-center gap-2">
+                  <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+                    DialNexa Account Key
+                  </h4>
+                  {connected ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-400">
+                      <CheckCircle2 className="h-3 w-3" /> Connected
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-400">
+                      Not Connected
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {connected && connection?.key_hint
+                    ? `Your account key is saved securely (${connection.key_hint}).`
+                    : "Paste your DialNexa key below. It is saved securely and never shown again."}
+                </p>
+              </div>
+            </div>
+
+            {connected && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowKeyForm((prev) => !prev)}
+              >
+                {showKeyForm ? "Cancel" : "Update Key"}
+              </Button>
+            )}
+          </div>
+
+          {(showKeyForm || !connected) && (
+            <form onSubmit={handleConnect} className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <Input
+                type="password"
+                value={apiKeyInput}
+                onChange={(e) => setApiKeyInput(e.target.value)}
+                placeholder="Paste your DialNexa key here"
+                autoComplete="off"
+                className="flex-1"
+              />
+              <Button type="submit" disabled={connecting}>
+                {connecting ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  "Save Key"
+                )}
+              </Button>
+            </form>
+          )}
+        </div>
+      )}
 
       {/* Phone Number Provisioning (3 Tabs) */}
-      {connected && (
+      {connected && mainTab === "numbers" && (
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
             <div className="flex flex-wrap gap-1.5">
@@ -912,6 +957,18 @@ export function DialnexaTelephonySettings({
               </form>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Voice AI Agents Studio (Create & Customize Agents in Settings) */}
+      {connected && (
+        <div id="voice-agents" className={mainTab === "agents" ? "" : "hidden"}>
+          <DialnexaAgentStudio
+            accessToken={accessToken}
+            numbers={numbers}
+            onAgentsChange={onAgentsChange}
+            onGoToPhoneNumbers={() => setMainTab("numbers")}
+          />
         </div>
       )}
 

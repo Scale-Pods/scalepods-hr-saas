@@ -35,8 +35,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CadencePreview } from "@/components/campaigns/CadencePreview";
+import { CampaignVoiceAgentSelector } from "@/components/campaigns/CampaignVoiceAgentSelector";
 import { ChannelToggle } from "@/components/campaigns/ChannelToggle";
-import { DialnexaConfigEditor } from "@/components/campaigns/DialnexaConfigEditor";
 import { DEFAULT_ROUNDS, type RoundDraft, RoundEditor } from "@/components/campaigns/RoundEditor";
 import { StepsBar } from "@/components/campaigns/StepsBar";
 import HowToCreateButton from "@/components/HowToCreateButton";
@@ -56,6 +56,7 @@ import { useAccount } from "@/features/account/hooks";
 import { campaignsKey } from "@/features/campaigns/hooks";
 import { syncRoundCount } from "@/features/campaigns/rounds";
 import { clearCampaignDraft, loadCampaignDraft, saveCampaignDraft } from "@/lib/campaignDraft";
+import { DEFAULT_DIALNEXA_AGENT_ID } from "@/lib/dialnexa";
 import { extractTextFromFile } from "@/lib/extract-text";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
@@ -170,6 +171,7 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
     .some((r) => r.round_type === "ai_voice_call");
   const [dialnexaConfig, setDialnexaConfig] = useState<DialnexaVoiceConfig>(() => ({
     ...DEFAULT_DIALNEXA_CONFIG,
+    agent_id: undefined,
   }));
   const [customCadence, setCustomCadence] = useState<
     Record<
@@ -223,8 +225,17 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
           setRounds(parsed.rounds as RoundDraft[]);
         }
         if (parsed.whatsappOn !== undefined) setWhatsappOn(parsed.whatsappOn);
-        if (parsed.dialnexaConfig)
-          setDialnexaConfig(parsed.dialnexaConfig as typeof dialnexaConfig);
+        if (parsed.dialnexaConfig) {
+          const restored = parsed.dialnexaConfig as typeof dialnexaConfig;
+          setDialnexaConfig({
+            ...restored,
+            agent_id:
+              restored.agent_id &&
+              (restored.agent_id !== DEFAULT_DIALNEXA_AGENT_ID || Boolean(restored.agent_title))
+                ? restored.agent_id
+                : undefined,
+          });
+        }
         if (parsed.customCadence) setCustomCadence(parsed.customCadence as typeof customCadence);
         if (
           typeof parsed.step === "number" &&
@@ -645,6 +656,9 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
     if (aiCount > 1) {
       return "You can only have one AI Interview round per campaign. Human interviews and assignments can be used multiple times.";
     }
+    if (hasVoiceRound && !dialnexaConfig.agent_id) {
+      return "AI Voice Screening Round: Please select a Voice AI Agent (you can create and customize agents in Settings).";
+    }
     return null;
   };
 
@@ -773,61 +787,69 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
           updateFields.salary_currency = salaryCurrency;
           updateFields.salary_period = salaryPeriod;
         }
-        // Provision a dedicated DialNexa voice agent for every created campaign
-        {
+        // Link the selected Settings-configured DialNexa voice agent to the campaign
+        if (hasVoiceRound) {
           let updatedVoiceConfig = dialnexaConfig;
-          try {
-            const syncRes = await fetch("/api/voice-screen/sync-agent", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                ...(token ? { Authorization: `Bearer ${token}` } : {}),
-              },
-              body: JSON.stringify({
-                campaign_id: createdId,
-                phone_number_row_id: dialnexaConfig.phone_number_row_id,
-                voice_call_config: dialnexaConfig,
-                role_title: name,
-                job_description: jdText,
-              }),
-            });
-            if (syncRes.ok) {
-              const syncJson = await syncRes.json();
-              if (syncJson?.agent_id || syncJson?.version_number !== undefined) {
-                updatedVoiceConfig = {
-                  ...dialnexaConfig,
-                  ...(syncJson.agent_id ? { agent_id: syncJson.agent_id } : {}),
-                  ...(syncJson.version_number !== undefined
-                    ? { agent_version_number: Number(syncJson.version_number) }
-                    : {}),
-                  ...(syncJson.voice_id ? { voice_id: syncJson.voice_id } : {}),
-                  ...(syncJson.phone_number || syncJson.outbound_from_number
-                    ? {
-                        outbound_from_number:
-                          syncJson.phone_number || syncJson.outbound_from_number,
-                      }
-                    : {}),
-                  ...(syncJson.phone_number_id
-                    ? { phone_number_id: syncJson.phone_number_id }
-                    : {}),
-                };
-                if (syncJson.agent_id) {
-                  updateFields.dialnexa_agent_id = syncJson.agent_id;
-                }
-                if (syncJson.version_number !== undefined) {
-                  updateFields.dialnexa_agent_version = Number(syncJson.version_number);
-                }
-                if (dialnexaConfig.phone_number_row_id) {
-                  updateFields.phone_number_id = dialnexaConfig.phone_number_row_id;
+          if (dialnexaConfig.agent_id) {
+            updateFields.dialnexa_agent_id = dialnexaConfig.agent_id;
+            if (dialnexaConfig.agent_version_number !== undefined) {
+              updateFields.dialnexa_agent_version = Number(dialnexaConfig.agent_version_number);
+            }
+            if (dialnexaConfig.phone_number_row_id) {
+              updateFields.phone_number_id = dialnexaConfig.phone_number_row_id;
+            }
+          } else {
+            try {
+              const syncRes = await fetch("/api/voice-screen/sync-agent", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                },
+                body: JSON.stringify({
+                  campaign_id: createdId,
+                  phone_number_row_id: dialnexaConfig.phone_number_row_id,
+                  voice_call_config: dialnexaConfig,
+                  role_title: name,
+                  job_description: jdText,
+                }),
+              });
+              if (syncRes.ok) {
+                const syncJson = await syncRes.json();
+                if (syncJson?.agent_id || syncJson?.version_number !== undefined) {
+                  updatedVoiceConfig = {
+                    ...dialnexaConfig,
+                    ...(syncJson.agent_id ? { agent_id: syncJson.agent_id } : {}),
+                    ...(syncJson.version_number !== undefined
+                      ? { agent_version_number: Number(syncJson.version_number) }
+                      : {}),
+                    ...(syncJson.voice_id ? { voice_id: syncJson.voice_id } : {}),
+                    ...(syncJson.phone_number || syncJson.outbound_from_number
+                      ? {
+                          outbound_from_number:
+                            syncJson.phone_number || syncJson.outbound_from_number,
+                        }
+                      : {}),
+                    ...(syncJson.phone_number_id
+                      ? { phone_number_id: syncJson.phone_number_id }
+                      : {}),
+                  };
+                  if (syncJson.agent_id) {
+                    updateFields.dialnexa_agent_id = syncJson.agent_id;
+                  }
+                  if (syncJson.version_number !== undefined) {
+                    updateFields.dialnexa_agent_version = Number(syncJson.version_number);
+                  }
+                  if (dialnexaConfig.phone_number_row_id) {
+                    updateFields.phone_number_id = dialnexaConfig.phone_number_row_id;
+                  }
                 }
               }
+            } catch (syncErr) {
+              console.warn("Failed to sync DialNexa agent on campaign creation:", syncErr);
             }
-          } catch (syncErr) {
-            console.warn("Failed to sync DialNexa agent on campaign creation:", syncErr);
           }
-          if (hasVoiceRound || updatedVoiceConfig.agent_id) {
-            updateFields.voice_call_config = updatedVoiceConfig as unknown as Json;
-          }
+          updateFields.voice_call_config = updatedVoiceConfig as unknown as Json;
         }
         if (payload.cadence_config) {
           updateFields.cadence_config = payload.cadence_config as unknown as Json;
@@ -1329,30 +1351,18 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
                 tier={tier}
                 teamMembers={teamMembers}
                 onChange={(patch) => updateRound(i, patch)}
+                voiceConfigSlot={
+                  r.round_type === "ai_voice_call" ? (
+                    <CampaignVoiceAgentSelector
+                      value={dialnexaConfig}
+                      onChange={setDialnexaConfig}
+                      jobTitle={name}
+                      jobDescription={jdText}
+                    />
+                  ) : undefined
+                }
               />
             ))}
-
-            {hasVoiceRound ? (
-              <div className="rounded-2xl border border-primary/20 bg-card p-5 space-y-4 shadow-xs mt-6">
-                <div className="flex items-center gap-2 text-primary font-semibold text-sm">
-                  <Sparkles className="h-4 w-4 text-primary shrink-0" />
-                  <span>
-                    <strong>AI Voice Screening Round Configuration:</strong> Configure your
-                    autonomous phone screening agent for this round below.
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Customize the screening prompt, select and audition AI voice personas, adjust
-                  conversational eager levels, and test call your agent before launching.
-                </p>
-                <DialnexaConfigEditor
-                  value={dialnexaConfig}
-                  onChange={setDialnexaConfig}
-                  jobTitle={name}
-                  jobDescription={jdText}
-                />
-              </div>
-            ) : null}
           </div>
         ) : null}
 

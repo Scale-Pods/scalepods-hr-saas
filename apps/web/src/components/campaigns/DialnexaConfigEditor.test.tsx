@@ -272,4 +272,87 @@ describe("DialnexaConfigEditor", () => {
     expect(updated.prompt).toContain("You are Rohan, a Senior Technical Talent Screener");
     expect(updated.first_message).toContain("This is Rohan from engineering talent");
   });
+
+  it("shows pending creation badge instead of hardcoded default ID and allows reusing or naming an agent", async () => {
+    const onChange = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url === "/api/telephony/agents") {
+          return {
+            ok: true,
+            json: async () => ({
+              agents: [
+                {
+                  id: "agent_reuse_99",
+                  title: "Sales Screener v2",
+                  voice_id: "voice_94226a7ff47a43",
+                  prompt_text: "Screen sales applicants",
+                  welcome_message: "Hi {{candidate_name}}, Sales team calling.",
+                  current_version_number: 3,
+                  campaigns: [{ id: "camp_old", name: "SDR Q1" }],
+                },
+              ],
+            }),
+          };
+        }
+        if (url.includes("/api/telephony/agents?agentId=agent_reuse_99")) {
+          return {
+            ok: true,
+            json: async () => ({
+              agent: {
+                id: "agent_reuse_99",
+                title: "Sales Screener v2",
+                voice_id: "voice_94226a7ff47a43",
+                prompt_text: "Screen sales applicants",
+                welcome_message: "Hi {{candidate_name}}, Sales team calling.",
+                current_version_number: 3,
+              },
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => ({ connected: true, phone_numbers: [] }),
+        };
+      }),
+    );
+
+    render(
+      <DialnexaConfigEditor
+        value={DEFAULT_DIALNEXA_CONFIG}
+        onChange={onChange}
+        jobTitle="Sales Intern"
+      />,
+    );
+
+    expect(screen.getByText("New agent (created on save / test)")).toBeInTheDocument();
+    expect(screen.queryByText(/agent_Lg812J59k27OXl/)).not.toBeInTheDocument();
+
+    const reuseBtn = await screen.findByRole("button", { name: /Reuse Existing \(1\)/i });
+    fireEvent.click(reuseBtn);
+
+    const select = screen.getByLabelText("Reuse Existing DialNexa Agent");
+    fireEvent.change(select, { target: { value: "agent_reuse_99" } });
+
+    await waitFor(() => {
+      expect(onChange).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agent_id: "agent_reuse_99",
+          agent_title: "Sales Screener v2",
+          prompt: "Screen sales applicants",
+        }),
+      );
+    });
+
+    const titleInput = screen.getByLabelText("Agent Name / Title");
+    fireEvent.change(titleInput, { target: { value: "Outbound SDR Agent" } });
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agent_title: "Outbound SDR Agent",
+      }),
+    );
+
+    vi.unstubAllGlobals();
+  });
 });

@@ -6,6 +6,7 @@ import {
   DEFAULT_DIALNEXA_PHONE_NUMBER_ID,
   formatE164PhoneNumber,
   resolveOutboundFromNumber,
+  resolveWorkspaceDialnexaApiKey,
   syncDialnexaAgentConfig,
 } from "@/lib/dialnexa";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -63,11 +64,39 @@ export async function POST(req: Request) {
     // DialNexa loads prompt & welcome_message from the agent entity, not the call dispatch payload.
     // Sync the customized prompt, greeting, latency settings, and caller ID before placing the call.
     // When called for a campaign that doesn't have its own agent yet, create one first.
+    let resolvedAccountId =
+      typeof body.account_id === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.account_id)
+        ? body.account_id
+        : "";
+    if (!resolvedAccountId) {
+      try {
+        const supabase = await supabaseServer();
+        const { data: userData } = await supabase.auth.getUser();
+        if (userData.user?.id) {
+          resolvedAccountId = userData.user.id;
+        }
+      } catch {
+        // Ignore in unit-test environments without Next.js cookies
+      }
+    }
+
+    const workspaceDialnexaKey = await resolveWorkspaceDialnexaApiKey(resolvedAccountId);
     const shouldCreateCampaignAgent =
-      Boolean(campaignId) && targetAgentId === DEFAULT_DIALNEXA_AGENT_ID;
+      (Boolean(campaignId) || Boolean(body.create_agent_if_missing)) &&
+      targetAgentId === DEFAULT_DIALNEXA_AGENT_ID;
+    let syncedVersionNumber: number | undefined;
     try {
       const syncResult = await syncDialnexaAgentConfig({
         agent_id: targetAgentId,
+        agent_title:
+          typeof voice_call_config?.agent_title === "string"
+            ? voice_call_config.agent_title
+            : typeof body.agent_title === "string"
+              ? body.agent_title
+              : undefined,
+        api_key:
+          workspaceDialnexaKey !== DEFAULT_DIALNEXA_API_KEY ? workspaceDialnexaKey : undefined,
         createIfMissing: shouldCreateCampaignAgent,
         voice: voice_call_config?.voice || voice_call_config?.voice_id,
         voice_id: voice_call_config?.voice_id,
@@ -101,6 +130,9 @@ export async function POST(req: Request) {
           body.from_number,
       });
 
+      if (syncResult.version_number !== undefined) {
+        syncedVersionNumber = syncResult.version_number;
+      }
       if (syncResult.agent_id && syncResult.agent_id !== DEFAULT_DIALNEXA_AGENT_ID) {
         targetAgentId = syncResult.agent_id;
         if (campaignId && shouldCreateCampaignAgent) {
@@ -163,23 +195,6 @@ export async function POST(req: Request) {
       voice_call_config?.phone_number_id ||
       resolvedCaller.phoneNumberId ||
       outboundPhoneNumberId;
-
-    let resolvedAccountId =
-      typeof body.account_id === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.account_id)
-        ? body.account_id
-        : "";
-    if (!resolvedAccountId) {
-      try {
-        const supabase = await supabaseServer();
-        const { data: userData } = await supabase.auth.getUser();
-        if (userData.user?.id) {
-          resolvedAccountId = userData.user.id;
-        }
-      } catch {
-        // Ignore in unit-test environments without Next.js cookies
-      }
-    }
 
     // Try dedicated n8n test webhook (/webhook/voice-screen-test), then legacy /webhook/voice-screen
     const testEndpoints = [
@@ -300,6 +315,7 @@ export async function POST(req: Request) {
         from_number: outboundFromNumber,
         caller_id: outboundFromNumber,
         agent_id: targetAgentId,
+        version_number: syncedVersionNumber,
         message: "Outbound test call dispatched successfully via n8n.",
         detail: n8nData,
       });
@@ -309,7 +325,7 @@ export async function POST(req: Request) {
     console.log(
       "[api/voice-screen/test-call] Initiating direct DialNexa call dispatch fallback...",
     );
-    const dialnexaApiKey = process.env.DIALNEXA_API_KEY || DEFAULT_DIALNEXA_API_KEY;
+    const dialnexaApiKey = workspaceDialnexaKey || DEFAULT_DIALNEXA_API_KEY;
 
     const populatedPrompt = (promptToUse || "")
       .replace(/\{\{candidate_name\}\}/g, candidate_name || "Recruiter Test")
@@ -403,6 +419,7 @@ export async function POST(req: Request) {
       from_number: outboundFromNumber,
       caller_id: outboundFromNumber,
       agent_id: targetAgentId,
+      version_number: syncedVersionNumber,
       message: "Outbound test call dispatched successfully via DialNexa.",
       detail: dialnexaData,
     });

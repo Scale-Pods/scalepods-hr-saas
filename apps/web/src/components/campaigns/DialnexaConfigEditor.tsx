@@ -32,7 +32,11 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { resolveDialnexaVoiceId } from "@/lib/dialnexa";
+import {
+  DEFAULT_DIALNEXA_AGENT_ID,
+  DIALNEXA_VOICE_ID_MAP,
+  resolveDialnexaVoiceId,
+} from "@/lib/dialnexa";
 import { cn } from "@/lib/utils";
 
 function InfoTooltip({ title, content, tip }: { title?: string; content: string; tip?: string }) {
@@ -120,6 +124,25 @@ export function DialnexaConfigEditor({
     }>
   >([]);
   const [telephonyConnected, setTelephonyConnected] = useState<boolean | null>(null);
+  const [existingAgents, setExistingAgents] = useState<
+    Array<{
+      id: string;
+      title: string;
+      voice_id?: string;
+      prompt_text?: string;
+      welcome_message?: string;
+      current_version_number?: number;
+      campaigns: Array<{ id: string; name: string }>;
+    }>
+  >([]);
+  const [agentMode, setAgentMode] = useState<"new" | "reuse">("new");
+  const [loadingAgentDetail, setLoadingAgentDetail] = useState(false);
+
+  const effectiveAgentId =
+    (dialnexaAgentId && dialnexaAgentId !== DEFAULT_DIALNEXA_AGENT_ID
+      ? dialnexaAgentId
+      : undefined) ||
+    (value.agent_id && value.agent_id !== DEFAULT_DIALNEXA_AGENT_ID ? value.agent_id : undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -135,10 +158,70 @@ export function DialnexaConfigEditor({
       .catch(() => {
         // Ignore in offline/unit-test environments
       });
+    fetch("/api/telephony/agents")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data || !Array.isArray(data.agents)) return;
+        setExistingAgents(data.agents);
+      })
+      .catch(() => {
+        // Ignore in offline/unit-test environments
+      });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const selectedExistingAgent = useMemo(
+    () => (effectiveAgentId ? existingAgents.find((a) => a.id === effectiveAgentId) : undefined),
+    [effectiveAgentId, existingAgents],
+  );
+
+  const sharedOtherCampaigns = useMemo(
+    () =>
+      (selectedExistingAgent?.campaigns ?? []).filter((c) => !campaignId || c.id !== campaignId),
+    [selectedExistingAgent, campaignId],
+  );
+
+  const handleSelectExistingAgent = async (selectedId: string) => {
+    if (!selectedId) return;
+    setLoadingAgentDetail(true);
+    try {
+      let picked = existingAgents.find((a) => a.id === selectedId);
+      const res = await fetch(`/api/telephony/agents?agentId=${encodeURIComponent(selectedId)}`);
+      if (res.ok) {
+        const json = (await res.json().catch(() => null)) as {
+          agent?: typeof picked;
+        } | null;
+        if (json?.agent) {
+          picked = { ...json.agent, campaigns: picked?.campaigns ?? [] };
+        }
+      }
+      if (!picked) return;
+
+      const matchedVoiceEntry = picked.voice_id
+        ? Object.entries(DIALNEXA_VOICE_ID_MAP).find(([, vid]) => vid === picked?.voice_id)
+        : undefined;
+
+      onChange({
+        ...value,
+        agent_id: picked.id,
+        agent_title: picked.title || value.agent_title,
+        ...(picked.current_version_number !== undefined
+          ? { agent_version_number: picked.current_version_number }
+          : {}),
+        ...(picked.voice_id ? { voice_id: picked.voice_id } : {}),
+        ...(matchedVoiceEntry ? { voice: matchedVoiceEntry[0] } : {}),
+        ...(picked.prompt_text ? { prompt: picked.prompt_text } : {}),
+        ...(picked.welcome_message ? { first_message: picked.welcome_message } : {}),
+      });
+      toast.success(`Loaded DialNexa agent "${picked.title}"`);
+    } catch {
+      onChange({ ...value, agent_id: selectedId });
+    } finally {
+      setLoadingAgentDetail(false);
+    }
+  };
   const detectedInitialType = useMemo<VoiceCallTypeId>(() => {
     const promptLower = (value.prompt || "").toLowerCase();
     if (
@@ -463,7 +546,9 @@ export function DialnexaConfigEditor({
         body: JSON.stringify({
           phone_number: testPhoneNumber,
           campaign_id: campaignId || undefined,
-          agent_id: dialnexaAgentId || value.agent_id || undefined,
+          agent_id: effectiveAgentId || undefined,
+          create_agent_if_missing: !effectiveAgentId,
+          agent_title: value.agent_title?.trim() || undefined,
           candidate_name: testCandidateName.trim() || "Alex Morgan",
           role_title: jobTitle || "ScalePods Voice Agent Test",
           job_description: jobDescription || "",
@@ -532,6 +617,20 @@ export function DialnexaConfigEditor({
           typeof data.call_id === "string" || typeof data.call_id === "number"
             ? String(data.call_id)
             : "dispatched";
+        if (
+          typeof data.agent_id === "string" &&
+          data.agent_id &&
+          data.agent_id !== DEFAULT_DIALNEXA_AGENT_ID &&
+          data.agent_id !== value.agent_id
+        ) {
+          onChange({
+            ...value,
+            agent_id: data.agent_id,
+            ...(data.version_number !== undefined
+              ? { agent_version_number: Number(data.version_number) }
+              : {}),
+          });
+        }
         setPhoneCallId(callIdStr);
         setPhoneCallStatus(
           `Test call dispatched (Call ID: ${callIdStr}). Your phone will ring shortly!`,
@@ -640,16 +739,121 @@ export function DialnexaConfigEditor({
                 Outbound Caller ID & Dedicated Agent
               </h5>
               <p className="text-xs text-muted-foreground">
-                Select a phone number from your connected DialNexa workspace. Saving this campaign
-                provisions and links a dedicated DialNexa agent.
+                Each campaign creates its own DialNexa agent by default, or you can reuse and edit
+                an existing agent across campaigns.
               </p>
             </div>
-            {(dialnexaAgentId || value.agent_id) && (
-              <Badge variant="outline" className="font-mono text-[11px]">
-                Agent: {dialnexaAgentId || value.agent_id}
-              </Badge>
-            )}
+            <Badge variant="outline" className="font-mono text-[11px]">
+              {effectiveAgentId
+                ? `Agent: ${effectiveAgentId}`
+                : "New agent (created on save / test)"}
+            </Badge>
           </div>
+
+          {/* Agent Source Selector & Editable Agent Title */}
+          <div className="grid gap-3 sm:grid-cols-2 rounded-xl border border-border/60 bg-background/50 p-3">
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Campaign Agent Source
+              </span>
+              <div className="inline-flex w-full rounded-lg border border-border/70 bg-muted/40 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAgentMode("new");
+                    if (value.agent_id) {
+                      onChange({
+                        ...value,
+                        agent_id: undefined,
+                        agent_version_number: undefined,
+                      });
+                    }
+                  }}
+                  className={cn(
+                    "flex-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                    agentMode === "new"
+                      ? "bg-background text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Create New Agent
+                </button>
+                <button
+                  type="button"
+                  disabled={existingAgents.length === 0}
+                  onClick={() => setAgentMode("reuse")}
+                  className={cn(
+                    "flex-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50",
+                    agentMode === "reuse"
+                      ? "bg-background text-foreground shadow-2xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Reuse Existing ({existingAgents.length})
+                </button>
+              </div>
+              {agentMode === "reuse" && existingAgents.length > 0 && (
+                <select
+                  aria-label="Reuse Existing DialNexa Agent"
+                  value={effectiveAgentId || ""}
+                  disabled={loadingAgentDetail}
+                  onChange={(e) => handleSelectExistingAgent(e.target.value)}
+                  className="mt-1.5 h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                >
+                  <option value="">Select an existing DialNexa agent…</option>
+                  {existingAgents.map((ag) => (
+                    <option key={ag.id} value={ag.id}>
+                      {ag.title} ({ag.id.slice(0, 12)}…)
+                      {ag.campaigns.length > 0 ? ` · ${ag.campaigns.length} campaign(s)` : ""}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="dialnexa-agent-title"
+                className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground block"
+              >
+                Agent Name / Title
+              </label>
+              <Input
+                id="dialnexa-agent-title"
+                value={value.agent_title ?? ""}
+                onChange={(e) => onChange({ ...value, agent_title: e.target.value || undefined })}
+                placeholder={
+                  jobTitle
+                    ? `${jobTitle} (${getDialnexaVoiceName(value.voice)})`
+                    : "Voice Screener Agent"
+                }
+                className="h-8 text-xs"
+              />
+            </div>
+          </div>
+
+          {sharedOtherCampaigns.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              <span>
+                Shared agent: edits will also apply to{" "}
+                <strong>{sharedOtherCampaigns.map((c) => c.name).join(", ")}</strong>.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAgentMode("new");
+                  onChange({
+                    ...value,
+                    agent_id: undefined,
+                    agent_version_number: undefined,
+                  });
+                }}
+                className="font-semibold underline hover:opacity-80"
+              >
+                Clone as new agent instead
+              </button>
+            </div>
+          )}
 
           {telephonyConnected === false ? (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">

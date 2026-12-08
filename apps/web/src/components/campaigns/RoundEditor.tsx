@@ -108,12 +108,14 @@ export function RoundEditor({
   tier,
   teamMembers,
   onChange,
+  voiceConfigSlot,
 }: {
   index: number;
   round: RoundDraft;
   tier: string;
   teamMembers: TeamMemberOption[];
   onChange: (patch: Partial<RoundDraft>) => void;
+  voiceConfigSlot?: React.ReactNode;
 }) {
   const growthPlus = tierAtLeast(tier as Tier, "growth");
   const basicPlus = tierAtLeast(tier as Tier, "basic");
@@ -193,18 +195,26 @@ export function RoundEditor({
           )}
         </div>
 
-        {/* AI Voice Screening Information Banner */}
+        {/* AI Voice Screening Configuration inside Round Card */}
         {round.round_type === "ai_voice_call" ? (
-          <div className="rounded-xl bg-emerald-500/10 p-4 border border-emerald-500/20 space-y-1.5">
-            <div className="flex items-center gap-2 text-emerald-400 font-semibold text-xs">
-              <PhoneCall className="h-4 w-4 shrink-0" />
-              <span>Autonomous AI Phone Screening</span>
+          <div className="sm:col-span-2 space-y-3">
+            <div className="rounded-xl bg-emerald-500/10 p-4 border border-emerald-500/20 space-y-1.5">
+              <div className="flex items-center gap-2 text-emerald-400 font-semibold text-xs">
+                <PhoneCall className="h-4 w-4 shrink-0" />
+                <span>Autonomous AI Phone Screening</span>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                When candidates advance to this round, Dialnexa automatically places an outbound
+                call to their phone during the daily window. The call audio is recorded and an AI
+                scorecard with communication and qualification ratings is generated for your
+                post-round review.
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              When candidates advance to this round, Dialnexa automatically places an outbound call
-              to their phone during the daily window. The call audio is recorded and an AI scorecard
-              with communication and qualification ratings is generated for your post-round review.
-            </p>
+            {voiceConfigSlot ? (
+              <div className="rounded-xl bg-accent/40 p-4 border border-primary/20">
+                {voiceConfigSlot}
+              </div>
+            ) : null}
           </div>
         ) : null}
 

@@ -50,7 +50,20 @@ export function ChannelIntegrationsManager({
   const [voiceStatus, setVoiceStatus] = useState<{
     connected: boolean;
     numbersCount: number;
+    agentsCount?: number;
   }>({ connected: false, numbersCount: 0 });
+  const voiceSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("section") === "voice-agents" || window.location.hash === "#voice-agents") {
+      setShowVoiceSetup(true);
+      setTimeout(() => {
+        voiceSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 200);
+    }
+  }, []);
   const [metaConfig, setMetaConfig] = useState<{ app_id?: string; config_id?: string } | null>(
     null,
   );
@@ -452,7 +465,11 @@ export function ChannelIntegrationsManager({
       </div>
 
       {/* ── 3. VOICE LINE CHANNEL (Telephony / DialNexa) ── */}
-      <div className="rounded-xl border border-border/60 bg-card/50 p-4 space-y-4">
+      <div
+        ref={voiceSectionRef}
+        id="voice-agents"
+        className="rounded-xl border border-border/60 bg-card/50 p-4 space-y-4"
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-400 border border-indigo-500/20">
@@ -478,13 +495,19 @@ export function ChannelIntegrationsManager({
                 {voiceStatus.connected ? (
                   <>
                     Your DialNexa account is connected ({voiceStatus.numbersCount} phone{" "}
-                    {voiceStatus.numbersCount === 1 ? "number" : "numbers"} ready). You can assign a
-                    number when creating a campaign.
+                    {voiceStatus.numbersCount === 1 ? "number" : "numbers"}
+                    {typeof voiceStatus.agentsCount === "number"
+                      ? `, ${voiceStatus.agentsCount} voice ${
+                          voiceStatus.agentsCount === 1 ? "agent" : "agents"
+                        }`
+                      : ""}
+                    ). Create &amp; customize voice agents here and pick one during campaign
+                    creation.
                   </>
                 ) : (
                   <>
-                    Connect your DialNexa account to buy or add your own phone numbers for AI voice
-                    calling.
+                    Connect your DialNexa account to manage phone numbers and create customized AI
+                    voice screening agents.
                   </>
                 )}
               </p>
@@ -502,7 +525,7 @@ export function ChannelIntegrationsManager({
               {showVoiceSetup
                 ? "Hide Setup"
                 : voiceStatus.connected
-                  ? "Manage Account & Numbers"
+                  ? "Manage Agents & Numbers"
                   : "Connect DialNexa"}
             </Button>
           </div>
@@ -513,7 +536,16 @@ export function ChannelIntegrationsManager({
             <DialnexaTelephonySettings
               accessToken={accessToken}
               onStatusChange={(connected, numbersCount) =>
-                setVoiceStatus({ connected, numbersCount })
+                setVoiceStatus((prev) =>
+                  prev.connected === connected && prev.numbersCount === numbersCount
+                    ? prev
+                    : { ...prev, connected, numbersCount },
+                )
+              }
+              onAgentsChange={(agentsCount) =>
+                setVoiceStatus((prev) =>
+                  prev.agentsCount === agentsCount ? prev : { ...prev, agentsCount },
+                )
               }
             />
           </div>

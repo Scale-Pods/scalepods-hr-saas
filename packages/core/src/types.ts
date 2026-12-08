@@ -37,14 +37,33 @@ export interface VoiceCallTopic {
 
 export interface DialnexaVoiceConfig {
   prompt: string;
+  system_prompt_text?: string;
   voice: string;
   voice_id?: string;
+  voice_model_id?: string;
   model?: string;
+  llm_id?: string;
+  llm_auto?: boolean;
   first_message?: string;
   language?: string;
+  language_id?: string;
+  secondary_language_ids?: string[];
+  speech_to_speech_english_accent?: "indian" | "british" | "american";
   max_duration_seconds?: number;
+  ring_duration_sec?: number;
+  end_call_on_hold_sec?: number | null;
   agent_id?: string;
+  agent_title?: string;
+  description?: string;
+  version_title?: string | null;
+  folder_id?: string;
+  timezone?: string;
+  pipeline_type?: "Cascaded" | "Speech_To_Speech";
+  is_published?: boolean;
   agent_version_number?: number;
+  agent_identity?: string;
+  agent_background?: string;
+  default_dynamic_variables?: Record<string, string>;
   outbound_from_number?: string;
   from_phone_number?: string;
   from_number?: string;
@@ -54,6 +73,13 @@ export interface DialnexaVoiceConfig {
   call_type_id?: string;
   topics?: VoiceCallTopic[];
 
+  // Knowledge Base & Contact Memory
+  knowledge_base_ids?: string[];
+  kb_max_chunks?: number;
+  kb_min_score?: number;
+  lead_memory_enabled?: boolean;
+  lead_memory_save_enabled?: boolean;
+
   // Turn-Taking & Latency (Eagerness & Responsiveness)
   response_eagerness?: number; // 0.0 (patient) to 1.0 (eager)
   responsiveness?: number; // 0.0 to 1.0
@@ -61,41 +87,54 @@ export interface DialnexaVoiceConfig {
   backchanneling?: boolean;
   backchannel_frequency?: number; // 0.0 to 1.0
   backchannel_keywords?: string;
+  listening_backchannel?: boolean;
+  listening_backchannel_frequency?: number;
+  email_capture?: boolean;
+  phone_capture?: boolean;
   end_call_on_silence_sec?: number; // 15 to 30
-  reminder_message_interval?: number; // 0 to 25
+  reminder_message_interval?: number; // 0 to 30
+  reminder_message_content?: string | null; // up to 150 chars
 
   // Acoustic & Voice Polish
   ambient_noise?: boolean;
-  denoising_mode?: "remove_noise" | "remove_noise_and_speech";
-  denoise_strength?: number; // 0 to 4
+  background_sound?: "coffee-shop" | "office" | "crowded-room" | "contact-center" | null;
+  background_sound_volume?: number; // 0 to 1
+  denoising_mode?: "remove_noise" | "remove_noise_and_speech" | null;
+  denoise_strength?: number | null; // 0 to 4
   voice_speed?: number; // 0.25 to 4.0
   voice_pitch?: number; // -20 to 20
   voice_temperature?: number; // 0.0 to 2.0
   voice_volume?: number; // -10 to 10
+  emotion_tags_enabled?: boolean;
   llm_temperature?: number; // 0.0 to 2.0
 
   // STT Transcribers & Accelerators
-  transcriber_id?: string;
+  transcriber_auto?: boolean;
+  transcriber_id?: string | null;
   fallback_stt_enabled?: boolean;
-  stt_fallback_transcriber_id?: string;
+  stt_fallback_transcriber_id?: string | null;
+  stt_fallback_wait_ms?: number | null; // 0 to 400
   boosted_keywords?: string;
   boost_dynamic_variables?: boolean;
   predictive_preprocessing_enabled?: boolean;
   prompt_caching_enabled?: boolean;
+  audio_cache_enabled?: boolean;
   fallback_llm_enabled?: boolean;
-  llm_fallback_delay_ms?: number;
-  llm_fallback_model?: string;
+  llm_fallback_delay_ms?: number | null; // 0 to 400
+  llm_fallback_model?: string | null;
 
-  // Voicemail Handling
+  // Voicemail & Answering Machine Handling
   voicemail_detection?: boolean;
   hangup_on_voicemail?: boolean;
   voicemail_message?: string;
+  answering_machine_handling_enabled?: boolean;
 
   // Agent Functions & Tools
   agent_functions?: DialnexaFunctionConfig[];
 
   // Post-Call Extraction Scorecard
   post_call_analysis?: DialnexaPostCallField[];
+  post_call_analysis_llm_id?: string | null;
 }
 
 export type Tables = Database["public"]["Tables"];

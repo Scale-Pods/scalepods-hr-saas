@@ -8,6 +8,7 @@ import {
   interpolateDialnexaVariables,
   resolveDialnexaVoiceId,
   resolveOutboundFromNumber,
+  sanitizeBoostedKeywords,
   syncDialnexaAgentConfig,
 } from "./dialnexa";
 
@@ -111,6 +112,63 @@ describe("DialNexa Integration Lib", () => {
         job_title: "Security Engineer",
       });
       expect(res).toBe("Hello Sarah Connor, welcome to Cyberdyne for the Security Engineer role.");
+    });
+  });
+
+  describe("sanitizeBoostedKeywords", () => {
+    it("strips punctuation such as dots and slashes so DialNexa boosted_keywords passes validation", () => {
+      const result = sanitizeBoostedKeywords(
+        "ScalePods, TypeScript, Next.js, Node.js, CI/CD, React, Next.js",
+      );
+      expect(result).toBe("ScalePods, TypeScript, Next js, Node js, CI CD, React");
+    });
+
+    it("omits conversation_start_type from PATCH payload and sanitizes boosted_keywords", async () => {
+      let capturedPatchBody: Record<string, unknown> | null = null;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation((_url: string, init?: RequestInit) => {
+          if (init?.method === "PATCH") {
+            capturedPatchBody = JSON.parse(init.body as string);
+            return Promise.resolve({
+              ok: true,
+              json: async () => ({
+                success: true,
+                data: { current_version_number: "1" },
+              }),
+            });
+          }
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              data: {
+                current_version_number: "0",
+                versions: [{ version_number: "0", is_published: false }],
+              },
+            }),
+          });
+        }),
+      );
+
+      const res = await syncDialnexaAgentConfig({
+        agent_id: DEFAULT_DIALNEXA_AGENT_ID,
+        llm_auto: true,
+        transcriber_auto: true,
+        boosted_keywords: "ScalePods, Next.js, CI/CD",
+        prompt: "Screen candidate",
+        first_message: "Hi {{candidate_name}}",
+      });
+
+      expect(res.success).toBe(true);
+      expect(capturedPatchBody).not.toBeNull();
+      expect(
+        (capturedPatchBody as unknown as Record<string, unknown>).conversation_start_type,
+      ).toBeUndefined();
+      expect((capturedPatchBody as unknown as Record<string, unknown>).boosted_keywords).toBe(
+        "ScalePods, Next js, CI CD",
+      );
+
+      vi.unstubAllGlobals();
     });
   });
 
@@ -307,6 +365,7 @@ describe("DialNexa Integration Lib", () => {
       );
 
       const res = await createDialnexaAgentForCampaign({
+        agent_title: "Backend Custom Screener",
         role_title: "Backend Engineer",
         voice: "aditi",
         prompt: "Screen candidate {{candidate_name}} for {{job_title}}.",
@@ -318,9 +377,10 @@ describe("DialNexa Integration Lib", () => {
       expect(calls).toHaveLength(2);
       expect(calls[0].method).toBe("POST");
       expect(calls[0].url).toBe("https://api.dialnexa.com/v1/agents");
-      expect(calls[0].body.title).toContain("Backend Engineer");
+      expect(calls[0].body.title).toBe("Backend Custom Screener");
       expect(calls[1].method).toBe("PATCH");
       expect(calls[1].url).toBe("https://api.dialnexa.com/v1/agents/agent_camp_001");
+      expect(calls[1].body.title).toBe("Backend Custom Screener");
       expect(calls[1].body.is_published).toBe(true);
 
       vi.unstubAllGlobals();

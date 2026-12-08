@@ -6,6 +6,7 @@ import {
   DEFAULT_DIALNEXA_PHONE_NUMBER_ID,
   formatE164PhoneNumber,
   resolveOutboundFromNumber,
+  resolveWorkspaceDialnexaApiKey,
   syncDialnexaAgentConfig,
 } from "@/lib/dialnexa";
 
@@ -196,6 +197,9 @@ export async function POST(req: Request) {
     }
 
     const isEnterprise = String(planTier || "").toLowerCase() === "enterprise";
+    const workspaceDialnexaKey = await resolveWorkspaceDialnexaApiKey(
+      isUuid(accountId) ? accountId : undefined,
+    );
 
     let outboundFromNumber = DEFAULT_DIALNEXA_OUTBOUND_FROM_NUMBER;
     let outboundPhoneNumberId = DEFAULT_DIALNEXA_PHONE_NUMBER_ID;
@@ -214,6 +218,14 @@ export async function POST(req: Request) {
       try {
         const syncResult = await syncDialnexaAgentConfig({
           agent_id: resolvedAgentId || cfg.agent_id,
+          agent_title:
+            typeof cfg.agent_title === "string"
+              ? cfg.agent_title
+              : typeof body.agent_title === "string"
+                ? body.agent_title
+                : undefined,
+          api_key:
+            workspaceDialnexaKey !== DEFAULT_DIALNEXA_API_KEY ? workspaceDialnexaKey : undefined,
           createIfMissing: needsCampaignAgentCreate,
           voice: cfg.voice || cfg.voice_id,
           voice_id: cfg.voice_id,
@@ -396,7 +408,7 @@ export async function POST(req: Request) {
 
     // Resilient fallback: Direct DialNexa API call dispatch
     console.log("[api/voice-screen] Initiating direct DialNexa call dispatch fallback...");
-    const dialnexaApiKey = process.env.DIALNEXA_API_KEY || DEFAULT_DIALNEXA_API_KEY;
+    const dialnexaApiKey = workspaceDialnexaKey || DEFAULT_DIALNEXA_API_KEY;
     const targetAgentId = resolvedAgentId || voiceCallConfig?.agent_id || DEFAULT_DIALNEXA_AGENT_ID;
 
     const dialnexaRes = await fetch("https://api.dialnexa.com/v1/calls", {
