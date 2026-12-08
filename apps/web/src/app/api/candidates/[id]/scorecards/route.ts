@@ -102,15 +102,26 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       }
     }
 
-    const filters = [
-      roundIds.length > 0 ? `round_instance_id.in.(${roundIds.join(",")})` : null,
-      sessionIds.length > 0 ? `session_id.in.(${sessionIds.join(",")})` : null,
-    ].filter(Boolean);
+    const allSessionIdSet = new Set<string>(sessionIds);
+    if (roundIds.length > 0) {
+      const { data: roundSessions } = await admin
+        .from("interview_sessions")
+        .select("id")
+        .in("round_instance_id", roundIds);
+      for (const rs of roundSessions ?? []) {
+        if (rs.id) allSessionIdSet.add(rs.id);
+      }
+    }
+
+    const allSessionIds = Array.from(allSessionIdSet);
+    if (allSessionIds.length === 0) {
+      return NextResponse.json({ scorecards: [] });
+    }
 
     const { data, error } = await admin
       .from("scorecards")
       .select("*")
-      .or(filters.join(","))
+      .in("session_id", allSessionIds)
       .order("evaluated_at", { ascending: false });
 
     if (error) {

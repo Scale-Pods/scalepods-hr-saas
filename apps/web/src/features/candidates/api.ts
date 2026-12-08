@@ -392,11 +392,11 @@ export async function fetchCandidateProfile(
       // Fall back to direct Supabase client query below
     }
 
-    if (rawCards.length === 0) {
+    if (rawCards.length === 0 && sessionIds.length > 0) {
       const { data: cards } = await supabase
         .from("scorecards")
         .select("*")
-        .or(cardFilters.join(","))
+        .in("session_id", sessionIds)
         .order("evaluated_at", { ascending: false });
       rawCards = (cards ?? []) as any[];
     }
