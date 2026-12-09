@@ -6,10 +6,13 @@ import {
   CalendarCheck,
   CheckCircle2,
   Cpu,
+  Layers,
   Lock,
   LogIn,
   Menu,
+  Mic,
   Moon,
+  Send,
   ShieldCheck,
   Sparkles,
   Sun,
@@ -110,6 +113,12 @@ export default function HomePage() {
 
           {/* Desktop Navigation Links */}
           <nav className="hidden lg:flex items-center gap-6 xl:gap-8 text-xs font-semibold text-slate-700 dark:text-slate-300 shrink-0">
+            <a
+              href="#overview"
+              className="whitespace-nowrap shrink-0 hover:text-blue-600 dark:hover:text-white transition"
+            >
+              Overview
+            </a>
             <a
               href="#solutions"
               className="whitespace-nowrap shrink-0 hover:text-blue-600 dark:hover:text-white transition"
@@ -228,6 +237,14 @@ export default function HomePage() {
             {/* Navigation Links */}
             {/* biome-ignore lint/a11y/useValidAnchor: in-page hash anchor */}
             <a
+              href="#overview"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block text-sm font-semibold text-slate-700 hover:text-blue-600 dark:text-slate-300 dark:hover:text-white transition py-1"
+            >
+              Overview
+            </a>
+            {/* biome-ignore lint/a11y/useValidAnchor: in-page hash anchor */}
+            <a
               href="#solutions"
               onClick={() => setMobileMenuOpen(false)}
               className="block text-sm font-semibold text-slate-700 hover:text-blue-600 dark:text-slate-300 dark:hover:text-white transition py-1"
@@ -334,7 +351,10 @@ export default function HomePage() {
         </section>
 
         {/* ── 2. Interactive SaaS Product Preview Dashboard ── */}
-        <section id="solutions" className="w-full max-w-5xl mx-auto px-4 sm:px-6 pb-16 sm:pb-20">
+        <section
+          id="overview"
+          className="scroll-mt-24 w-full max-w-5xl mx-auto px-4 sm:px-6 pb-16 sm:pb-20"
+        >
           <div className="rounded-3xl border border-slate-300/80 bg-white text-slate-900 shadow-xl shadow-slate-900/5 dark:border-slate-700/60 dark:bg-[#0E1628]/95 dark:text-white dark:shadow-2xl dark:shadow-blue-950/60 backdrop-blur-2xl p-4 sm:p-8 relative overflow-hidden transition-colors">
             {/* Top accent light */}
             <div className="absolute top-0 left-12 right-12 h-[1px] bg-gradient-to-r from-transparent via-blue-500/50 to-transparent" />
@@ -520,7 +540,112 @@ export default function HomePage() {
           </div>
         </section>
 
-        {/* ── 4. Concise Core Features Grid (Clean, Direct, Responsive) ── */}
+        {/* ── 4. Hiring Solutions Section (4 Workflow Cards) ── */}
+        <section
+          id="solutions"
+          className="scroll-mt-16 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-8 sm:pt-10 pb-6"
+        >
+          <div className="text-center max-w-2xl mx-auto mb-7 sm:mb-8">
+            <div className="mb-2.5 inline-flex items-center gap-2 rounded-full border border-blue-500/20 bg-blue-50 dark:border-blue-500/30 dark:bg-blue-500/10 px-3.5 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400">
+              Hiring Solutions
+            </div>
+            <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white mb-2">
+              Built for every hiring workflow
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Whether you are screening hundreds of applicants or running structured multi-round
+              panels, ScalePods automates the busywork.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+            {/* Solution 1 */}
+            <div className="rounded-2xl border border-slate-200/90 bg-white text-slate-900 shadow-sm hover:shadow-md hover:border-blue-400 dark:border-slate-700/60 dark:bg-[#0E1628]/85 dark:text-white dark:shadow-lg dark:hover:border-blue-500/50 dark:hover:bg-[#10192e] p-4 sm:p-5 transition flex flex-col justify-between gap-3">
+              <div className="flex items-start gap-3.5">
+                <div className="h-10 w-10 shrink-0 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                  <Users className="h-5 w-5" />
+                </div>
+                <div>
+                  <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400">
+                    Fast-Growing & Campus Teams
+                  </span>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white mt-0.5">
+                    High-Volume Screening
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 leading-snug">
+                    Automatically parse resumes, score competencies against your JD, and rank top
+                    candidates in minutes without manual spreadsheet triage.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Solution 2 */}
+            <div className="rounded-2xl border border-slate-200/90 bg-white text-slate-900 shadow-sm hover:shadow-md hover:border-cyan-400 dark:border-slate-700/60 dark:bg-[#0E1628]/85 dark:text-white dark:shadow-lg dark:hover:border-cyan-500/50 dark:hover:bg-[#10192e] p-4 sm:p-5 transition flex flex-col justify-between gap-3">
+              <div className="flex items-start gap-3.5">
+                <div className="h-10 w-10 shrink-0 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
+                  <Mic className="h-5 w-5" />
+                </div>
+                <div>
+                  <span className="text-[11px] font-semibold text-cyan-600 dark:text-cyan-400">
+                    24/7 First-Round Qualification
+                  </span>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white mt-0.5">
+                    AI Voice & Video Screening
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 leading-snug">
+                    Run automated AI screening interviews and competency checks so hiring managers
+                    only spend time on qualified, ready-to-interview candidates.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Solution 3 */}
+            <div className="rounded-2xl border border-slate-200/90 bg-white text-slate-900 shadow-sm hover:shadow-md hover:border-indigo-400 dark:border-slate-700/60 dark:bg-[#0E1628]/85 dark:text-white dark:shadow-lg dark:hover:border-indigo-500/50 dark:hover:bg-[#10192e] p-4 sm:p-5 transition flex flex-col justify-between gap-3">
+              <div className="flex items-start gap-3.5">
+                <div className="h-10 w-10 shrink-0 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <Layers className="h-5 w-5" />
+                </div>
+                <div>
+                  <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                    Engineering & Specialist Roles
+                  </span>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white mt-0.5">
+                    Structured Multi-Round Pipelines
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 leading-snug">
+                    Combine screening, technical assessments, live interviews, and self-serve
+                    candidate slot booking inside one unified campaign.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Solution 4 */}
+            <div className="rounded-2xl border border-slate-200/90 bg-white text-slate-900 shadow-sm hover:shadow-md hover:border-emerald-400 dark:border-slate-700/60 dark:bg-[#0E1628]/85 dark:text-white dark:shadow-lg dark:hover:border-emerald-500/50 dark:hover:bg-[#10192e] p-4 sm:p-5 transition flex flex-col justify-between gap-3">
+              <div className="flex items-start gap-3.5">
+                <div className="h-10 w-10 shrink-0 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                  <Send className="h-5 w-5" />
+                </div>
+                <div>
+                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    Lean HR & Recruiting Teams
+                  </span>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-white mt-0.5">
+                    Automated Candidate Outreach
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 leading-snug">
+                    Trigger stage-based updates, interview reminders, and follow-ups automatically
+                    while collaborating across role-based team workspaces.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* ── 5. Concise Core Features Grid (Clean, Direct, Responsive) ── */}
         <section
           id="features"
           className="scroll-mt-24 w-full max-w-5xl mx-auto px-4 sm:px-6 py-16 sm:py-20"
