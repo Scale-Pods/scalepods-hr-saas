@@ -353,8 +353,17 @@ export default function HomePage() {
         {/* ── 2. Interactive SaaS Product Preview Dashboard ── */}
         <section
           id="overview"
-          className="scroll-mt-24 w-full max-w-5xl mx-auto px-4 sm:px-6 pb-16 sm:pb-20"
+          className="scroll-mt-20 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-4 pb-16 sm:pb-20"
         >
+          <div className="text-center max-w-2xl mx-auto mb-5 sm:mb-6">
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-blue-500/20 bg-blue-50 dark:border-blue-500/30 dark:bg-blue-500/10 px-3.5 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400">
+              Platform Overview
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              See how ScalePods screens & ranks candidates
+            </h2>
+          </div>
+
           <div className="rounded-3xl border border-slate-300/80 bg-white text-slate-900 shadow-xl shadow-slate-900/5 dark:border-slate-700/60 dark:bg-[#0E1628]/95 dark:text-white dark:shadow-2xl dark:shadow-blue-950/60 backdrop-blur-2xl p-4 sm:p-8 relative overflow-hidden transition-colors">
             {/* Top accent light */}
             <div className="absolute top-0 left-12 right-12 h-[1px] bg-gradient-to-r from-transparent via-blue-500/50 to-transparent" />
