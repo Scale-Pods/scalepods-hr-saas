@@ -1,3 +1,9 @@
+import {
+  buildDialnexaKnowledgeSummary,
+  DIALNEXA_SETTINGS_HELP,
+  findDialnexaSettingMatch,
+} from "@/features/agent/dialnexaSettingsHelp";
+
 export interface DashboardAgentActionButton {
   label: string;
   href: string;
@@ -44,12 +50,22 @@ export const PLATFORM_KNOWLEDGE = {
     title: "DialNexa AI Voice Phone Screening",
     summary:
       "ScalePods proprietary conversational Voice AI engine that autonomously calls candidates on the phone to conduct verbal pre-screening.",
+    steps: [
+      "1. Create a DialNexa account at https://app.dialnexa.com, add credits/countries, and generate an API key in DialNexa Settings -> API Keys.",
+      "2. In ScalePods Settings (/settings), connect your DialNexa API key and sync or purchase an outbound phone number.",
+      "3. In Settings -> Voice Agents, click Create Voice Agent to launch DialNexa Agent Studio (choose a preset or Build Full Custom Agent from scratch).",
+      "4. Configure Welcome Message, Prompt, LLM, Speech, Transcription, Call Settings, Knowledge Base & Memory, Functions, and Post-Call Analysis, run a Test Call, and publish.",
+      "5. Select your published Voice Agent in any Campaign's Voice Screening round.",
+    ],
     features: [
-      "Select voice persona (Maya, David, etc.) and calibrate speech speed (0.7x to 1.3x).",
-      "Custom screening topics and behavioral questions tailored per role.",
+      "Select voice persona (Aditi, Maya, David, etc.) and calibrate speech speed (0.25x to 4.0x), pitch, and temperature.",
+      "Choose between Cascaded (STT -> LLM -> TTS) and unified Speech-to-Speech pipelines.",
+      "Configure LLM Settings, Speech Settings, Transcription Settings, Call Settings, Knowledge Base & Memory, Functions, and Post-Call Analysis.",
       "Automated call recording playback, sentiment scoring, and verbatim transcripts inside the candidate details page.",
       "Available on Basic (20 calls/mo), Growth (100 calls/mo), and Enterprise plans.",
     ],
+    configurationReference: DIALNEXA_SETTINGS_HELP,
+    configurationSummary: buildDialnexaKnowledgeSummary(),
   },
   interviews: {
     title: "AI & Human Interview Stages",
@@ -134,31 +150,76 @@ export function getScalePodsDashboardAnswer(message: string): DashboardAgentResp
     };
   }
 
-  // Voice screening / DialNexa
+  const isAgentCreationQuery =
+    (q.includes("create") ||
+      q.includes("build") ||
+      q.includes("setup") ||
+      q.includes("set up") ||
+      q.includes("how do i")) &&
+    (q.includes("voice agent") ||
+      q.includes("custom agent") ||
+      q.includes("dialnexa") ||
+      q.includes("agent studio"));
+
+  // Specific DialNexa setting questions (skip when user is asking how to create/setup an agent)
+  const matchedDialnexaSettings = isAgentCreationQuery ? [] : findDialnexaSettingMatch(q);
+  if (matchedDialnexaSettings.length > 0) {
+    const details = matchedDialnexaSettings
+      .map((entry) => `- **${entry.label}** _(${entry.section})_: ${entry.description}`)
+      .join("\n");
+
+    return {
+      reply:
+        "### DialNexa Configuration Details\n\n" +
+        details +
+        "\n\nYou can also hover or focus any setting in **DialNexa Agent Studio** to see its two-sentence guide.",
+      suggestions: [
+        "Explain Cascaded vs Speech-to-Speech",
+        "How do Response Eagerness and Interruption Sensitivity work?",
+        "How does Post-Call Analysis work?",
+      ],
+      actionButtons: [
+        { label: "Open Voice Settings", href: "/settings" },
+        { label: "Configure in Campaigns", href: "/campaigns" },
+      ],
+    };
+  }
+
+  // Voice screening / DialNexa general configuration & custom agent creation
   if (
     q.includes("voice") ||
     q.includes("dialnexa") ||
     q.includes("phone") ||
     q.includes("call") ||
-    q.includes("audio")
+    q.includes("audio") ||
+    q.includes("agent studio") ||
+    q.includes("configure agent") ||
+    q.includes("custom agent") ||
+    q.includes("create agent")
   ) {
     return {
       reply:
-        "### DialNexa AI Voice Phone Screening\n\n" +
-        "ScalePods features an autonomous Voice AI screening engine that places phone calls to candidates:\n\n" +
-        "- **Voice Persona & Speed:** Configure custom voices (e.g. Maya, David) and adjust cadence from 0.7x to 1.3x.\n" +
-        "- **Custom Screening Prompts:** Define mandatory questions and technical topics for the role.\n" +
-        "- **Test Calls:** Recruiter can test the call live before triggering calls to applicants.\n" +
-        "- **Recordings & Transcripts:** Every call is recorded with verbatim transcript and sentiment analysis on the candidate's profile.\n\n" +
-        "Voice screening is included on **Basic** (20 calls/mo), **Growth** (100 calls/mo), and **Enterprise** plans.",
+        "### How to Create & Configure a Custom Voice Agent (DialNexa)\n\n" +
+        "To create a custom AI voice agent in ScalePods, you first connect your DialNexa account and then build the agent in **Settings**:\n\n" +
+        "1. **Create & Connect a DialNexa Account:** Sign up at **app.dialnexa.com**, verify your email, add wallet credits/enable countries, and generate an API key under **Settings -> API Keys**. Then open ScalePods **Settings** (`/settings`), paste your API key to connect DialNexa, and buy or sync a phone number.\n" +
+        "2. **Create Your Voice Agent in Settings:** Go to **Settings -> Voice Agents** and click **Create Voice Agent**. Choose a **Recommended Preset** or click **Build Full Custom Agent** to open **DialNexa Agent Studio**.\n" +
+        "3. **Configure Your Agent:** Set your **Welcome Message**, **Prompt**, **Pipeline Type** (`Cascaded` or `Speech-to-Speech`), and **Phone Number**, then fine-tune the 7 Studio sections:\n" +
+        `   - **LLM Settings:** ${DIALNEXA_SETTINGS_HELP.section_llm.description}\n` +
+        `   - **Speech Settings:** ${DIALNEXA_SETTINGS_HELP.section_speech.description}\n` +
+        `   - **Transcription Settings:** ${DIALNEXA_SETTINGS_HELP.section_transcription.description}\n` +
+        `   - **Call Settings:** ${DIALNEXA_SETTINGS_HELP.section_call.description}\n` +
+        `   - **Knowledge Base & Memory:** ${DIALNEXA_SETTINGS_HELP.section_knowledge.description}\n` +
+        `   - **Functions & Post-Call Analysis:** ${DIALNEXA_SETTINGS_HELP.section_postcall.description}\n` +
+        "4. **Test & Publish:** Run a **Test Call** right from the studio header, click **Create Agent & Publish**, and then select your published agent inside any Campaign's Voice Screening round.\n\n" +
+        "Ask me about any specific setting (e.g., *LLM Temperature*, *Response Eagerness*, *Voicemail Detection*, or *Boosted Keywords*) for exact details!",
       suggestions: [
-        "How do I add voice screening to a campaign?",
-        "What happens if candidate doesn't pick up?",
-        "View plan pricing",
+        "Explain Cascaded vs Speech-to-Speech",
+        "How do Response Eagerness and Interruption Sensitivity work?",
+        "How does Voicemail Detection work?",
       ],
       actionButtons: [
+        { label: "Open Voice Settings", href: "/settings" },
         { label: "Configure in Campaigns", href: "/campaigns" },
-        { label: "View Billing Tiers", href: "/billing" },
       ],
     };
   }

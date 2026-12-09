@@ -135,6 +135,37 @@ export interface DialnexaVoiceConfig {
   // Post-Call Extraction Scorecard
   post_call_analysis?: DialnexaPostCallField[];
   post_call_analysis_llm_id?: string | null;
+
+  // Variable Sources (Pre-call HTTP lookups)
+  variable_sources?: Array<{
+    id: string;
+    name: string;
+    enabled: boolean;
+    method: "GET" | "POST";
+    url: string;
+    headers?: Array<{ key: string; value: string }>;
+    query_params?: Array<{ key: string; value: string }>;
+    body_type?: "none" | "json";
+    body?: string;
+    timeout_ms?: number;
+    response_variables?: Array<{ key: string; path: string }>;
+  }>;
+
+  // Agent Goal (Optional)
+  goal?: string | null;
+  goal_type?: "primary" | "linear" | "non_linear";
+  goal_steps?: Array<{ id?: string; text: string }> | null;
+  goal_rules?: string | null;
+
+  // Prompt Health (Read-only from API)
+  prompt_health?: {
+    status: "green" | "yellow" | "red" | "over_ceiling" | "not_applicable";
+    prompt_tokens: number;
+    limit_tokens: number;
+    system_prompt_reserved_tokens: number;
+    limited_by?: string | null;
+    comment?: string;
+  } | null;
 }
 
 export type Tables = Database["public"]["Tables"];

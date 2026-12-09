@@ -1,6 +1,10 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
 import { getScalePodsDashboardAnswer } from "@/features/agent/dashboardKnowledge";
+import {
+  buildDialnexaKnowledgeSummary,
+  findDialnexaSettingMatch,
+} from "@/features/agent/dialnexaSettingsHelp";
 import { supabaseServer } from "@/lib/supabase/server";
 
 interface RawAgentResponse {
@@ -151,7 +155,23 @@ export async function POST(req: NextRequest) {
       tier,
       category,
       subject,
+      dialnexa_knowledge: buildDialnexaKnowledgeSummary(),
     };
+
+    if (action === "chat") {
+      const q = message.toLowerCase();
+      const isDialnexaQuery =
+        findDialnexaSettingMatch(q).length > 0 ||
+        q.includes("dialnexa") ||
+        q.includes("voice agent") ||
+        q.includes("custom agent") ||
+        q.includes("agent studio") ||
+        q.includes("voice screening");
+
+      if (isDialnexaQuery) {
+        return NextResponse.json(cleanAndNormalizeResponse(getScalePodsDashboardAnswer(message)));
+      }
+    }
 
     // Forward to n8n workflow webhook
     const env = getEnv();

@@ -223,13 +223,13 @@ describe("DialNexa Integration Lib", () => {
       expect(capturedBody).toMatchObject({
         is_published: true,
         voice_id: "voice_94226a7ff47a43",
-        voice_model_id: "mfl4be3m9z3xd4",
         voice_speed: 1.05,
         voice_pitch: 2,
         voice_temperature: 0.9,
         welcome_message: "Hi {{candidate_name}}!",
         boost_dynamic_variables: true,
       });
+      expect(capturedBody).not.toHaveProperty("voice_model_id");
 
       vi.unstubAllGlobals();
     });

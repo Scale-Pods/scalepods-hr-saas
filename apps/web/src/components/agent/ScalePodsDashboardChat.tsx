@@ -49,8 +49,8 @@ const SUPPORT_CATEGORIES = [
 ];
 
 const INITIAL_SUGGESTIONS = [
+  "How do I configure DialNexa agent settings?",
   "How do I create a new campaign?",
-  "How does DialNexa voice screening work?",
   "What are the subscription limits?",
   "Contact Human Support",
 ];
@@ -92,6 +92,7 @@ export function ScalePodsDashboardChat() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const launcherRef = useRef<HTMLButtonElement>(null);
 
   // Auto-scroll on update
   useEffect(() => {
@@ -100,12 +101,23 @@ export function ScalePodsDashboardChat() {
     }
   }, [messages, isTyping, isOpen]);
 
-  // Focus input when opened
+  // Focus input when opened and close on Escape
   useEffect(() => {
-    if (isOpen) {
-      setHasUnread(false);
-      setTimeout(() => inputRef.current?.focus(), 150);
-    }
+    if (!isOpen) return;
+    setHasUnread(false);
+    const focusTimer = setTimeout(() => inputRef.current?.focus(), 150);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setIsOpen(false);
+        launcherRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isOpen]);
 
   const playChime = () => {
@@ -571,7 +583,7 @@ export function ScalePodsDashboardChat() {
   return (
     <>
       {/* Floating Widget Container at Bottom Right */}
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end">
+      <div className="fixed bottom-6 right-6 z-[60] flex flex-col items-end">
         {/* ── 1. Floating 'Chat now' Pill (Matching Screenshot) ── */}
         {!isOpen && showPill && (
           <div className="mb-2.5 inline-flex items-center rounded-full border border-slate-200/90 bg-white dark:border-slate-800/90 dark:bg-slate-900/95 shadow-md hover:border-slate-300 dark:hover:border-slate-700 transition duration-150">
@@ -837,7 +849,12 @@ export function ScalePodsDashboardChat() {
                 </div>
 
                 {/* Conversational Chat Feed */}
-                <div className="flex-1 overflow-y-auto p-4 space-y-4 scroll-smooth">
+                <div
+                  role="log"
+                  aria-live="polite"
+                  aria-label="Assistant messages"
+                  className="flex-1 overflow-y-auto p-4 space-y-4 scroll-smooth"
+                >
                   {messages.map((msg) => {
                     const isUser = msg.sender === "user";
                     return (
@@ -1012,6 +1029,7 @@ export function ScalePodsDashboardChat() {
 
         {/* ── 3. Circular Launcher Trigger Button (matching the uploaded image) ── */}
         <button
+          ref={launcherRef}
           type="button"
           onClick={() => setIsOpen(!isOpen)}
           aria-label={isOpen ? "Close Assistant" : "Open ScalePods Support"}

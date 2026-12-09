@@ -247,6 +247,11 @@ export interface SyncDialnexaAgentParams {
   agent_functions?: unknown[];
   post_call_analysis?: unknown[];
   post_call_analysis_llm_id?: string | null;
+  variable_sources?: Array<Record<string, unknown>>;
+  goal?: string | null;
+  goal_type?: "primary" | "linear" | "non_linear";
+  goal_steps?: Array<{ id?: string; text: string }> | null;
+  goal_rules?: string | null;
   candidate_name?: string;
   role_title?: string;
   company_name?: string;
@@ -337,12 +342,9 @@ function buildDialnexaAgentPayload(params: SyncDialnexaAgentParams) {
   const agentName = getDialnexaVoiceName(selectedVoiceKey);
 
   const resolvedVoiceId =
-    (params.voice ? resolveDialnexaVoiceId(params.voice) : undefined) ||
-    (params.voice_id ? resolveDialnexaVoiceId(params.voice_id) : undefined) ||
-    (params.voice_id?.startsWith("voice_") ? params.voice_id : undefined) ||
-    (params.voice?.startsWith("voice_") ? params.voice : undefined) ||
-    DIALNEXA_VOICE_ID_MAP.aditi ||
-    "voice_94226a7ff47a43";
+    (params.voice_id?.trim()
+      ? resolveDialnexaVoiceId(params.voice_id) || params.voice_id.trim()
+      : undefined) || (params.voice?.trim() ? resolveDialnexaVoiceId(params.voice) : undefined);
 
   if (params.preserve_raw_prompt) {
     let welcomeMsg =
@@ -512,11 +514,12 @@ export async function syncDialnexaAgentConfig(
           title: agentTitle,
           prompt_text: fullPrompt,
           welcome_message: welcomeMsg,
-          voice_id: resolvedVoiceId,
-          voice_model_id: "mfl4be3m9z3xd4",
-          llm_id: "llm_meqtu4wm4xh2c6",
-          language_id: "lang_mfgsys4f62f0vb",
-          transcriber_id: "trs_tr0deepnova3xx",
+          ...(resolvedVoiceId ? { voice_id: resolvedVoiceId } : {}),
+          ...(params.voice_model_id?.trim()
+            ? { voice_model_id: params.voice_model_id.trim() }
+            : {}),
+          ...(params.language_id?.trim() ? { language_id: params.language_id.trim() } : {}),
+          ...(params.pipeline_type ? { pipeline_type: params.pipeline_type } : {}),
           conversation_start_type: "agent_defined",
         }),
       });
@@ -608,7 +611,7 @@ export async function syncDialnexaAgentConfig(
         version_title: resolvedVersionTitle,
         title: agentTitle,
         is_published: params.is_published ?? true, // Must be published for DialNexa outbound calls unless draft-only requested
-        voice_id: resolvedVoiceId,
+        ...(resolvedVoiceId ? { voice_id: resolvedVoiceId } : {}),
         prompt_text: fullPrompt,
         welcome_message: welcomeMsg,
         boost_dynamic_variables: true,
@@ -616,8 +619,6 @@ export async function syncDialnexaAgentConfig(
 
       if (params.voice_model_id?.trim()) {
         body.voice_model_id = params.voice_model_id.trim();
-      } else if (Object.values(DIALNEXA_VOICE_ID_MAP).includes(resolvedVoiceId)) {
-        body.voice_model_id = "mfl4be3m9z3xd4";
       }
 
       if (typeof params.description === "string" && params.description.trim()) {
@@ -737,19 +738,20 @@ export async function syncDialnexaAgentConfig(
         body.interruption_sensitivity = Math.max(0, Math.min(1, params.interruption_sensitivity));
       }
 
-      const backchannelEnabled =
-        typeof params.listening_backchannel === "boolean"
-          ? params.listening_backchannel
-          : params.backchanneling;
-      if (typeof backchannelEnabled === "boolean") {
-        body.listening_backchannel = backchannelEnabled;
+      if (typeof params.backchanneling === "boolean") {
+        body.backchanneling = params.backchanneling;
       }
-      const backchannelFreq =
-        typeof params.listening_backchannel_frequency === "number"
-          ? params.listening_backchannel_frequency
-          : params.backchannel_frequency;
-      if (typeof backchannelFreq === "number") {
-        body.listening_backchannel_frequency = Math.max(0, Math.min(1, backchannelFreq));
+      if (typeof params.backchannel_frequency === "number") {
+        body.backchannel_frequency = Math.max(0.1, Math.min(1, params.backchannel_frequency));
+      }
+      if (typeof params.listening_backchannel === "boolean") {
+        body.listening_backchannel = params.listening_backchannel;
+      }
+      if (typeof params.listening_backchannel_frequency === "number") {
+        body.listening_backchannel_frequency = Math.max(
+          0,
+          Math.min(1, params.listening_backchannel_frequency),
+        );
       }
       if (typeof params.email_capture === "boolean") {
         body.email_capture = params.email_capture;
@@ -872,6 +874,21 @@ export async function syncDialnexaAgentConfig(
         (params.post_call_analysis_llm_id !== null || !shouldCreate)
       ) {
         body.post_call_analysis_llm_id = params.post_call_analysis_llm_id;
+      }
+      if (Array.isArray(params.variable_sources)) {
+        body.variable_sources = params.variable_sources;
+      }
+      if (params.goal !== undefined) {
+        body.goal = params.goal;
+      }
+      if (params.goal_type) {
+        body.goal_type = params.goal_type;
+      }
+      if (params.goal_steps !== undefined) {
+        body.goal_steps = params.goal_steps;
+      }
+      if (params.goal_rules !== undefined) {
+        body.goal_rules = params.goal_rules;
       }
 
       return body;

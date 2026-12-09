@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { DIALNEXA_SETTINGS_HELP } from "@/features/agent/dialnexaSettingsHelp";
 import { DialnexaAgentStudio } from "./DialnexaAgentStudio";
 
 vi.mock("@/components/shared/TierLimitToast", () => ({
@@ -137,6 +138,9 @@ describe("DialnexaAgentStudio", () => {
     fireEvent.change(promptInput, {
       target: { value: "Assist {{caller_name}} with their support request." },
     });
+    fireEvent.change(screen.getByLabelText("Quick Voice Selector"), {
+      target: { value: "aditi" },
+    });
 
     // LLM Settings is open by default -> switch Auto LLM off and choose catalog llm_id
     fireEvent.click(screen.getByLabelText(/Auto LLM/i));
@@ -147,26 +151,25 @@ describe("DialnexaAgentStudio", () => {
     // Open Speech Settings accordion -> toggle Emotion Tags
     fireEvent.click(screen.getByRole("button", { name: /Speech Settings/i }));
     fireEvent.click(screen.getByLabelText(/Emotion Tags/i));
+    fireEvent.click(screen.getByLabelText(/Capture Email Live/i));
 
-    // Open Call Settings accordion -> set Ring Duration & Email Capture
+    // Open Call Settings accordion -> set Ring Timeout
     fireEvent.click(screen.getByRole("button", { name: /Call Settings/i }));
-    fireEvent.click(screen.getByLabelText(/Email Capture/i));
-    fireEvent.change(screen.getByLabelText(/Ring Duration/i), {
+    fireEvent.change(screen.getByLabelText("Ring Timeout"), {
       target: { value: "25" },
     });
 
-    // Open Knowledge Base & Memory accordion -> enable Recall Contact Memory
+    // Open Knowledge Base & Memory accordion -> enable Use Contact Memory
     fireEvent.click(screen.getByRole("button", { name: /Knowledge Base & Memory/i }));
-    fireEvent.click(screen.getByLabelText(/Recall Contact Memory/i));
+    fireEvent.click(screen.getByLabelText(/Use Contact Memory/i));
 
     // Open Functions accordion -> add 'integration' function
     fireEvent.click(screen.getByRole("button", { name: /^Functions/i }));
-    fireEvent.change(screen.getByLabelText("Function type to add"), {
-      target: { value: "integration" },
-    });
     fireEvent.click(screen.getByRole("button", { name: /Add Function/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "integration" }));
 
-    // Publish
+    // Publish (no Save as Draft during creation)
+    expect(screen.queryByRole("button", { name: /Save as Draft/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Create Agent & Publish/i }));
 
     await waitFor(
@@ -188,6 +191,8 @@ describe("DialnexaAgentStudio", () => {
       },
       { timeout: 5000 },
     );
+
+    expect(await screen.findByRole("button", { name: /Create Voice Agent/i })).toBeInTheDocument();
 
     vi.unstubAllGlobals();
   }, 15000);
@@ -499,6 +504,8 @@ describe("DialnexaAgentStudio", () => {
     const searchInput = screen.getByLabelText("Search studio settings");
     fireEvent.change(searchInput, { target: { value: "voicemail" } });
     expect(screen.getByLabelText(/Voicemail Detection/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Hang up if reaching voicemail/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Leave a message if reaching voicemail/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Functions/i })).not.toBeInTheDocument();
 
     // Unsaved changes guard triggers confirmation dialog on Back to Agents
@@ -507,6 +514,243 @@ describe("DialnexaAgentStudio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Discard Changes/i }));
     expect(screen.queryByRole("dialog", { name: "DialNexa Agent Studio" })).not.toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("shows a two-sentence hover/focus tooltip for each setting section", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url === "/api/telephony/catalog") {
+          return { ok: true, json: async () => emptyCatalog };
+        }
+        if (url === "/api/telephony/agents") {
+          return { ok: true, json: async () => ({ agents: [] }) };
+        }
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+
+    render(<DialnexaAgentStudio numbers={sampleNumbers} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Create Voice Agent/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Build Full Custom Agent/i }));
+
+    const llmSectionButton = screen.getByRole("button", { name: /LLM Settings/i });
+    fireEvent.focus(llmSectionButton);
+
+    const matches = await screen.findAllByText(DIALNEXA_SETTINGS_HELP.section_llm.description);
+    expect(matches.length).toBeGreaterThan(0);
+
+    vi.unstubAllGlobals();
+  });
+
+  it("preserves non-Aditi catalog voice_id and display label instead of falling back to Aditi", async () => {
+    let capturedPayload: Record<string, unknown> | null = null;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === "/api/telephony/catalog") {
+          return {
+            ok: true,
+            json: async () => ({
+              ...emptyCatalog,
+              voices: [
+                { id: "voice_94226a7ff47a43", name: "Aditi", provider: "Smallest" },
+                { id: "voice_ananya_custom_1", name: "Ananya", provider: "Cartesia" },
+              ],
+            }),
+          };
+        }
+        if (url === "/api/telephony/agents" && (!init?.method || init.method === "GET")) {
+          return { ok: true, json: async () => ({ agents: [] }) };
+        }
+        if (url === "/api/telephony/agents" && init?.method === "POST") {
+          capturedPayload = JSON.parse(String(init.body));
+          return {
+            ok: true,
+            json: async () => ({
+              success: true,
+              agent_id: "agent_voice_test_1",
+              version_number: 0,
+            }),
+          };
+        }
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+
+    render(<DialnexaAgentStudio numbers={sampleNumbers} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Create Voice Agent/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Build Full Custom Agent/i }));
+
+    fireEvent.change(screen.getByLabelText("Agent Title *"), {
+      target: { value: "Ananya Agent" },
+    });
+    fireEvent.change(screen.getByLabelText("Prompt *"), {
+      target: { value: "Screen the candidate." },
+    });
+    fireEvent.change(screen.getByLabelText("Quick Voice Selector"), {
+      target: { value: "voice_ananya_custom_1" },
+    });
+
+    expect(screen.getByText(/Ananya · 1\.00x/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Create Agent & Publish/i }));
+
+    await waitFor(() => {
+      expect(capturedPayload).toMatchObject({
+        voice_id: "voice_ananya_custom_1",
+        voice: "voice_ananya_custom_1",
+      });
+    });
+
+    vi.unstubAllGlobals();
+  });
+
+  it("only keeps voices that have a preview audio sample", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/telephony/agents")) {
+          return { ok: true, json: async () => ({ agents: [] }) };
+        }
+        if (url.includes("/api/telephony/catalog")) {
+          return {
+            ok: true,
+            json: async () => ({
+              voices: [
+                {
+                  id: "voice_ananya_custom_1",
+                  name: "Ananya",
+                  provider: "cartesia",
+                  accent: "indian",
+                },
+                {
+                  id: "voice_81d07cefc6fc4f",
+                  name: "Sagar",
+                  provider: "cartesia",
+                  accent: "indian",
+                },
+                {
+                  id: "voice_94226a7ff47a43",
+                  name: "Apsara",
+                  provider: "elevenlabs",
+                  accent: "indian",
+                },
+              ],
+              voice_accents: ["african", "american", "australian", "british", "canadian", "indian"],
+              llms: [],
+              fallback_llms: [],
+              transcribers: [{ id: "trs_dg_nova3", name: "Deepgram Nova-3", provider: "deepgram" }],
+              fallback_transcribers: [],
+              languages: [{ id: "lang_en_in", name: "English (India)", code: "en-IN" }],
+              knowledge_bases: [],
+            }),
+          };
+        }
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+
+    render(<DialnexaAgentStudio numbers={sampleNumbers} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Create Voice Agent/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Build Full Custom Agent/i }));
+
+    const quickVoiceSelect = screen.getByLabelText("Quick Voice Selector");
+    expect(quickVoiceSelect.textContent).toContain("Ananya (cartesia)");
+    expect(quickVoiceSelect.textContent).toContain("Aditi (ElevenLabs)");
+    expect(quickVoiceSelect.textContent).toContain("Rohan (ElevenLabs)");
+    expect(quickVoiceSelect.textContent).toContain("Matilda (ElevenLabs)");
+    expect(quickVoiceSelect.textContent).not.toContain("Sagar (cartesia)");
+    expect(quickVoiceSelect.textContent).not.toContain("Apsara (elevenlabs)");
+
+    fireEvent.click(screen.getByRole("button", { name: /Speech Settings/i }));
+    const accentFilter = screen.getByLabelText("Filter voices by accent");
+    expect(accentFilter.textContent).toContain("American");
+    expect(accentFilter.textContent).toContain("Australian");
+    expect(accentFilter.textContent).toContain("British");
+    expect(accentFilter.textContent).toContain("Indian");
+    expect(accentFilter.textContent).not.toContain("african");
+    expect(accentFilter.textContent).not.toContain("canadian");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("filters LLMs by pipeline_type so Cascaded hides Speech-to-Speech models and Speech-to-Speech shows only S2S models", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/api/telephony/agents")) {
+          return { ok: true, json: async () => ({ agents: [] }) };
+        }
+        if (url.includes("/api/telephony/catalog")) {
+          return {
+            ok: true,
+            json: async () => ({
+              voices: [],
+              s2s_voices: [
+                {
+                  id: "voice_s2s_ash",
+                  name: "Ash",
+                  provider: "openai",
+                  recording: "https://cdn.dialnexa.com/ash.wav",
+                  llms: [{ id: "llm_gpt_rt_2", name: "GPT-realtime-2", provider: "openai" }],
+                },
+              ],
+              llms: [
+                { id: "llm_gpt4o_mini", name: "GPT-4o Mini", provider: "openai" },
+                { id: "llm_sarvam_105b", name: "Sarvam 105B Conversations", provider: "sarvam" },
+                { id: "llm_gemini_live", name: "Gemini 3.8 live", provider: "gemini" },
+                { id: "llm_gpt_live", name: "GPT Live", provider: "openai_live" },
+                { id: "llm_gpt_rt_2", name: "GPT-realtime-2", provider: "openai" },
+                { id: "llm_ultravox", name: "Ultravox v0.7", provider: "ultravox" },
+              ],
+              fallback_llms: [],
+              transcribers: [{ id: "trs_dg_nova3", name: "Deepgram Nova-3", provider: "deepgram" }],
+              fallback_transcribers: [],
+              languages: [{ id: "lang_en_in", name: "English (India)", code: "en-IN" }],
+              knowledge_bases: [],
+            }),
+          };
+        }
+        return { ok: true, json: async () => ({}) };
+      }),
+    );
+
+    render(<DialnexaAgentStudio numbers={sampleNumbers} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Create Voice Agent/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Build Full Custom Agent/i }));
+
+    const modelSelect = screen.getByLabelText("Quick Model Selector");
+    expect(modelSelect.textContent).toContain("GPT-4o Mini (openai) · ₹0.63/min");
+    expect(modelSelect.textContent).toContain("Sarvam 105B Conversations (sarvam) · ₹1.46/min");
+    const transcriberSelect = screen.getByLabelText("Quick Transcription Selector");
+    expect(transcriberSelect.textContent).toContain("Deepgram Nova-3 (deepgram) · ₹0.63/min");
+    expect(screen.getByText("₹4.01/min + Telephony")).toBeInTheDocument();
+    expect(modelSelect.textContent).not.toContain("Gemini 3.8 live");
+    expect(modelSelect.textContent).not.toContain("GPT Live");
+    expect(modelSelect.textContent).not.toContain("GPT-realtime-2");
+    expect(modelSelect.textContent).not.toContain("Ultravox v0.7");
+    expect(screen.queryByLabelText("Pipeline Type")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Speech Settings/i }));
+    expect(screen.getByLabelText("Primary Language")).toBeInTheDocument();
 
     vi.unstubAllGlobals();
   });

@@ -96,6 +96,15 @@ interface DialnexaApiAgentVersion {
   postcall_analysis?: DialnexaApiPostCallField[];
   post_call_analysis?: DialnexaApiPostCallField[];
   agent_functions?: DialnexaApiFunction[];
+  variable_sources?: Array<Record<string, unknown>> | null;
+  goal?: string | null;
+  goal_type?: "primary" | "linear" | "non_linear";
+  goal_steps?: Array<{ id?: string; text: string }> | null;
+  goal_rules?: string | null;
+  prompt_tokens?: number | null;
+  language?: Record<string, unknown> | null;
+  voice?: Record<string, unknown> | null;
+  llm?: Record<string, unknown> | null;
 }
 
 interface DialnexaOrgPhoneNumber {
@@ -130,10 +139,29 @@ interface DialnexaApiAgent {
   current_version_number?: number | string;
   current_version?: DialnexaApiAgentVersion | null;
   versions?: DialnexaApiAgentVersion[];
+  prompt_health?: {
+    status: "green" | "yellow" | "red" | "over_ceiling" | "not_applicable";
+    prompt_tokens: number;
+    limit_tokens: number;
+    system_prompt_reserved_tokens: number;
+    limited_by?: string | null;
+    comment?: string;
+  } | null;
   outbound_phone_numbers?: Array<{
     id?: string;
     phone_number?: string;
     country_iso?: string;
+    nickname?: string | null;
+    sip_trunk_enabled?: boolean;
+    linked_at?: string | null;
+  }>;
+  inbound_phone_numbers?: Array<{
+    id?: string;
+    phone_number?: string;
+    country_iso?: string;
+    nickname?: string | null;
+    sip_trunk_enabled?: boolean;
+    linked_at?: string | null;
   }>;
   updatedAt?: string;
   createdAt?: string;
@@ -233,6 +261,16 @@ function mapApiAgentToDto(
     answering_machine_handling_enabled: cv.answering_machine_handling_enabled,
     post_call_analysis: rawPostCall,
     post_call_analysis_llm_id: postCallLlmId,
+    variable_sources: Array.isArray(cv.variable_sources) ? cv.variable_sources : [],
+    goal: cv.goal ?? null,
+    goal_type: cv.goal_type ?? "primary",
+    goal_steps: Array.isArray(cv.goal_steps) ? cv.goal_steps : null,
+    goal_rules: cv.goal_rules ?? null,
+    prompt_tokens: cv.prompt_tokens ?? null,
+    language: cv.language ?? null,
+    voice: cv.voice ?? null,
+    llm: cv.llm ?? null,
+    prompt_health: ag.prompt_health ?? null,
     agent_functions: (cv.agent_functions ?? []).map((f) => ({
       id: f.id || `func_${f.type}`,
       type: f.type,
@@ -247,6 +285,7 @@ function mapApiAgentToDto(
       is_published: Boolean(v.is_published),
     })),
     outbound_phone_numbers: ag.outbound_phone_numbers ?? [],
+    inbound_phone_numbers: ag.inbound_phone_numbers ?? [],
     campaigns,
     updated_at: ag.updatedAt || ag.updated_at,
     created_at: ag.createdAt || ag.created_at,
@@ -444,6 +483,26 @@ function buildSyncParamsFromBody(
     post_call_analysis: normalizedPostCall,
     post_call_analysis_llm_id:
       body.post_call_analysis_llm_id === null ? null : str("post_call_analysis_llm_id"),
+    variable_sources: Array.isArray(body.variable_sources)
+      ? (body.variable_sources as Array<Record<string, unknown>>)
+      : undefined,
+    goal: body.goal === null ? null : typeof body.goal === "string" ? body.goal : undefined,
+    goal_type:
+      body.goal_type === "primary" || body.goal_type === "linear" || body.goal_type === "non_linear"
+        ? body.goal_type
+        : undefined,
+    goal_steps:
+      body.goal_steps === null
+        ? null
+        : Array.isArray(body.goal_steps)
+          ? (body.goal_steps as Array<{ id?: string; text: string }>)
+          : undefined,
+    goal_rules:
+      body.goal_rules === null
+        ? null
+        : typeof body.goal_rules === "string"
+          ? body.goal_rules
+          : undefined,
     outbound_from_number: options.phoneNumber,
     phone_number_id: options.dialnexaPhoneNumberId,
   };
@@ -460,12 +519,20 @@ export async function GET(req: Request) {
     const apiKey = await resolveWorkspaceDialnexaApiKey(accountId);
     const url = new URL(req.url);
     const singleAgentId = url.searchParams.get("agentId")?.trim();
+    const versionParam = url.searchParams.get("version")?.trim();
 
     if (singleAgentId) {
-      const detailRes = await fetch(`https://api.dialnexa.com/v1/agents/${singleAgentId}`, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-        cache: "no-store",
-      });
+      const versionQuery =
+        versionParam !== undefined && versionParam !== "" && /^\d+$/.test(versionParam)
+          ? `?version=${encodeURIComponent(versionParam)}`
+          : "";
+      const detailRes = await fetch(
+        `https://api.dialnexa.com/v1/agents/${singleAgentId}${versionQuery}`,
+        {
+          headers: { Authorization: `Bearer ${apiKey}` },
+          cache: "no-store",
+        },
+      );
       if (!detailRes.ok) {
         return NextResponse.json(
           { error: `Failed to fetch DialNexa agent (${detailRes.status})` },
@@ -590,6 +657,39 @@ export async function POST(req: Request) {
     if (!title) {
       return NextResponse.json({ error: "Agent name / title is required." }, { status: 400 });
     }
+    if (body.is_published === false) {
+      return NextResponse.json(
+        {
+          error:
+            "Draft-only agents cannot be created in DialNexa. Complete and publish the full configuration.",
+        },
+        { status: 400 },
+      );
+    }
+    const promptVal =
+      typeof body.prompt === "string"
+        ? body.prompt.trim()
+        : typeof body.prompt_text === "string"
+          ? body.prompt_text.trim()
+          : "";
+    if (!promptVal) {
+      return NextResponse.json(
+        { error: "Prompt is required to create a DialNexa agent." },
+        { status: 400 },
+      );
+    }
+    const voiceVal =
+      typeof body.voice_id === "string" && body.voice_id.trim()
+        ? body.voice_id.trim()
+        : typeof body.voice === "string" && body.voice.trim()
+          ? body.voice.trim()
+          : "";
+    if (!voiceVal) {
+      return NextResponse.json(
+        { error: "A valid voice is required to create a DialNexa agent." },
+        { status: 400 },
+      );
+    }
 
     const apiKey = await resolveWorkspaceDialnexaApiKey(accountId);
     const { phoneNumber, dialnexaPhoneNumberId } = await resolveSelectedPhoneNumber(
@@ -598,6 +698,16 @@ export async function POST(req: Request) {
       typeof body.outbound_from_number === "string" ? body.outbound_from_number : undefined,
       typeof body.phone_number_id === "string" ? body.phone_number_id : undefined,
     );
+    if (
+      typeof body.phone_number_row_id === "string" &&
+      body.phone_number_row_id.trim() &&
+      !dialnexaPhoneNumberId
+    ) {
+      return NextResponse.json(
+        { error: "Selected outbound phone number is not linked to DialNexa." },
+        { status: 400 },
+      );
+    }
 
     const syncResult = await syncDialnexaAgentConfig(
       buildSyncParamsFromBody(body, apiKey, {
