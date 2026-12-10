@@ -351,27 +351,41 @@ export async function GET(request: NextRequest) {
       resumeText = `Candidate: ${resolvedCandidateName || "Candidate"}, Email: ${resolvedCandidateEmail || ""}`;
     }
 
-    // 8. Fetch Questions
-    const { data: rawQuestions } = await supabase
+    // 8. Fetch Questions (scoped to this session; fallback to round_instance_id only for legacy rows)
+    let { data: rawQuestions } = await supabase
       .from("interview_questions")
       .select("*")
-      .or(
-        session.round_instance_id
-          ? `round_instance_id.eq.${session.round_instance_id},session_id.eq.${sessionId}`
-          : `session_id.eq.${sessionId}`,
-      )
+      .eq("session_id", session.id)
       .order("question_number", { ascending: true });
+
+    if ((!rawQuestions || rawQuestions.length === 0) && session.round_instance_id) {
+      const { data: legacyQuestions } = await supabase
+        .from("interview_questions")
+        .select("*")
+        .eq("round_instance_id", session.round_instance_id)
+        .is("session_id", null)
+        .order("question_number", { ascending: true });
+      rawQuestions = legacyQuestions;
+    }
 
     const questions = rawQuestions || [];
 
-    // 9. Fetch Answers using valid columns (round_instance_id)
-    const { data: answers } = session.round_instance_id
-      ? await supabase
-          .from("interview_answers")
-          .select("*")
-          .eq("round_instance_id", session.round_instance_id)
-          .order("answered_at", { ascending: true })
-      : { data: [] };
+    // 9. Fetch Answers (scoped to this session; fallback to round_instance_id only for legacy rows)
+    let { data: answers } = await supabase
+      .from("interview_answers")
+      .select("*")
+      .eq("session_id", session.id)
+      .order("answered_at", { ascending: true });
+
+    if ((!answers || answers.length === 0) && session.round_instance_id) {
+      const { data: legacyAnswers } = await supabase
+        .from("interview_answers")
+        .select("*")
+        .eq("round_instance_id", session.round_instance_id)
+        .is("session_id", null)
+        .order("answered_at", { ascending: true });
+      answers = legacyAnswers;
+    }
 
     // 10. Fetch Scorecard
     let scorecard = null;
@@ -557,20 +571,13 @@ export async function POST(request: NextRequest) {
             .in("status", ["pending", "scheduled"]);
         }
 
-        // Check if an answer record already exists for this question & session/round instance
+        // Check if an answer record already exists for this question & session
         let updatedAnswer = null;
-        let existingAnswersQuery = supabase
+        const { data: existingAnswers } = await supabase
           .from("interview_answers")
           .select("id, answer_text, ai_live_note")
-          .eq("question_id", questionId);
-
-        if (roundInstanceId) {
-          existingAnswersQuery = existingAnswersQuery.eq("round_instance_id", roundInstanceId);
-        } else {
-          existingAnswersQuery = existingAnswersQuery.eq("session_id", sessionId);
-        }
-
-        const { data: existingAnswers } = await existingAnswersQuery
+          .eq("question_id", questionId)
+          .eq("session_id", sessionId)
           .order("answered_at", { ascending: false })
           .limit(1);
 

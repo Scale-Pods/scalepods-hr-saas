@@ -87,6 +87,9 @@ export async function generateInterviewerTurn(
   }
 
   const parsed = (await response.json()) as Record<string, unknown>;
+  if (typeof parsed.error === "string" && parsed.error) {
+    throw new Error(`n8n interview-engine error: ${parsed.error}`);
+  }
   const isFinal = Boolean(parsed.is_final_question || parsed.turn_type === "closing");
   const turnType = (
     isFinal ? "closing" : String(parsed.turn_type || "question")

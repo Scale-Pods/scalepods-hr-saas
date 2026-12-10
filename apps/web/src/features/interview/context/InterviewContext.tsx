@@ -279,8 +279,22 @@ export function InterviewProvider({ children }: { children: React.ReactNode }) {
 
       if (existingQuestions.length > 0) {
         const answerByQid = new Map(existingAnswers.map((a) => [a.question_id, a]));
+        const seenIds = new Set<string>();
+        let seenIntro = false;
+        const dedupedQuestions = existingQuestions.filter((q) => {
+          if (!q?.id || seenIds.has(q.id)) return false;
+          const isIntro =
+            q.source === "llm_ts_dynamic_intro" ||
+            (q.order_index === 0 && q.question_type === "cultural");
+          if (isIntro) {
+            if (seenIntro) return false;
+            seenIntro = true;
+          }
+          seenIds.add(q.id);
+          return true;
+        });
 
-        const cleanExisting = existingQuestions.map((q, idx) => {
+        const cleanExisting = dedupedQuestions.map((q, idx) => {
           let qText = q.question_text;
           if (
             idx === 0 &&
@@ -300,10 +314,15 @@ export function InterviewProvider({ children }: { children: React.ReactNode }) {
                   ansNote?.is_follow_up === true
                 ? "llm_ts_followup"
                 : q.source;
+          const restoredParentId =
+            (typeof ansNote?.parent_question_id === "string" && ansNote.parent_question_id) ||
+            q.parent_question_id ||
+            null;
           return {
             ...q,
             question_text: qText,
             source: inferredSubSource,
+            parent_question_id: restoredParentId,
           };
         });
         setQuestions(cleanExisting);
@@ -505,16 +524,6 @@ export function InterviewProvider({ children }: { children: React.ReactNode }) {
       );
       const trackingKey = currentQ?.parent_question_id || currentQ?.id || "";
 
-      // Next unanswered planned main question (legacy sessions only)
-      const nextPlannedQuestion = questions.find(
-        (q) =>
-          !answeredQuestionIdsRef.current.has(q.id) &&
-          q.source !== "llm_ts_followup" &&
-          q.source !== "llm_ts_clarification" &&
-          q.id !== currentQuestionId &&
-          q.id !== currentQ?.parent_question_id,
-      );
-
       const currentHistoryItem = currentQ
         ? history.find((item) => item.id === currentQ.id) || {
             id: currentQ.id,
@@ -619,95 +628,87 @@ export function InterviewProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      if (turn.question_text) {
-        const isFollowUp = turn.turn_type === "follow_up";
-        const isClarifyTurn = turn.recommended_action === "clarify";
-        let targetQId = "";
-        if (!isFollowUp && !isClarifyTurn && nextPlannedQuestion) {
-          setCurrentQuestionId(nextPlannedQuestion.id);
-          targetQId = nextPlannedQuestion.id;
-          const plannedIdx = questions.findIndex((q) => q.id === nextPlannedQuestion.id);
-          if (plannedIdx !== -1) {
-            setCurrentQuestionIndex(plannedIdx);
-          }
-          turn.question_text = nextPlannedQuestion.question_text;
-          turn.question_type = nextPlannedQuestion.question_type;
-        } else {
-          const resolvedType = turn.question_type || "technical";
-          const generatedUuid =
-            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-              ? crypto.randomUUID()
-              : `${Date.now().toString(16).padStart(8, "0")}-0000-4000-8000-${Math.floor(
-                  Math.random() * 0xffffffffffff,
-                )
-                  .toString(16)
-                  .padStart(12, "0")}`;
+      if (!turn.question_text?.trim()) {
+        throw new Error("AI interviewer returned an empty question. Please retry.");
+      }
 
-          const qSource = isClarifyTurn
-            ? "llm_ts_clarification"
-            : isFollowUp
-              ? "llm_ts_followup"
-              : "llm_ts_dynamic";
-          const parentId = isFollowUp || isClarifyTurn ? trackingKey || null : null;
+      const isFollowUp = turn.turn_type === "follow_up";
+      const isClarifyTurn = turn.recommended_action === "clarify";
+      let targetQId = "";
+      const resolvedType = turn.question_type || "technical";
+      const generatedUuid =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now().toString(16).padStart(8, "0")}-0000-4000-8000-${Math.floor(
+              Math.random() * 0xffffffffffff,
+            )
+              .toString(16)
+              .padStart(12, "0")}`;
 
-          let nextQ: InterviewQuestion = {
-            id: generatedUuid,
-            session_id: session.id,
-            round_instance_id: session.round_instance_id,
-            question_text: turn.question_text,
-            question_type: resolvedType,
-            order_index: questions.length,
+      const qSource = isClarifyTurn
+        ? "llm_ts_clarification"
+        : isFollowUp
+          ? "llm_ts_followup"
+          : "llm_ts_dynamic";
+      const parentId = isFollowUp || isClarifyTurn ? trackingKey || null : null;
+
+      let nextQ: InterviewQuestion = {
+        id: generatedUuid,
+        session_id: session.id,
+        round_instance_id: session.round_instance_id,
+        question_text: turn.question_text,
+        question_type: resolvedType,
+        order_index: questions.length,
+        source: qSource,
+        parent_question_id: parentId,
+      };
+
+      // Persist question to DB while preserving local source & parent_question_id metadata
+      try {
+        const qRes = await fetch("/api/interview/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "insert_question",
+            sessionId: session.id,
+            questionId: generatedUuid,
+            questionText: turn.question_text,
+            questionType: resolvedType,
+            orderIndex: questions.length,
             source: qSource,
-            parent_question_id: parentId,
-          };
-
-          // Persist question to DB while preserving local source & parent_question_id metadata
-          try {
-            const qRes = await fetch("/api/interview/session", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                action: "insert_question",
-                sessionId: session.id,
-                questionId: generatedUuid,
-                questionText: turn.question_text,
-                questionType: resolvedType,
-                orderIndex: questions.length,
-                source: qSource,
-                parentQuestionId: parentId,
-              }),
-            });
-            if (qRes.ok) {
-              const qData = await qRes.json();
-              if (qData?.question?.id) {
-                nextQ = {
-                  ...qData.question,
-                  source: qSource,
-                  parent_question_id: parentId,
-                };
-              }
-            }
-          } catch (insertErr) {
-            console.warn("Could not insert dynamic question to DB:", insertErr);
+            parentQuestionId: parentId,
+          }),
+        });
+        if (qRes.ok) {
+          const qData = await qRes.json();
+          if (qData?.question?.id) {
+            nextQ = {
+              ...qData.question,
+              source: qSource,
+              parent_question_id: parentId,
+            };
           }
-
-          setQuestions((prev) => {
-            const updated = [...prev, nextQ];
-            setCurrentQuestionIndex(updated.length - 1);
-            return updated;
-          });
-          setCurrentQuestionId(nextQ.id);
-          targetQId = nextQ.id;
         }
+      } catch (insertErr) {
+        console.warn("Could not insert dynamic question to DB:", insertErr);
+      }
 
-        if (targetQId && turn.interviewer_text) {
-          questionAckMapRef.current.set(targetQId, turn.interviewer_text.trim());
-        }
+      setQuestions((prev) => {
+        const updated = [...prev, nextQ];
+        setCurrentQuestionIndex(updated.length - 1);
+        return updated;
+      });
+      setCurrentQuestionId(nextQ.id);
+      targetQId = nextQ.id;
+
+      if (targetQId && turn.interviewer_text) {
+        questionAckMapRef.current.set(targetQId, turn.interviewer_text.trim());
       }
 
       setCurrentTurn(turn);
     } catch (err) {
       console.error("[InterviewContext] generateNextTurn error:", err);
+      throw err;
     } finally {
       isGeneratingTurnRef.current = false;
       setIsGeneratingTurn(false);
