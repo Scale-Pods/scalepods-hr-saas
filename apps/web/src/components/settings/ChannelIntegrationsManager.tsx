@@ -16,7 +16,9 @@ import { toast } from "sonner";
 import { DialnexaTelephonySettings } from "@/components/settings/DialnexaTelephonySettings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { VoiceSetupGuideButton } from "@/components/voice/guide/voice-guide";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
+import { useGuideStep } from "@/lib/voice/setup/bus";
 
 declare global {
   interface Window {
@@ -53,6 +55,16 @@ export function ChannelIntegrationsManager({
     agentsCount?: number;
   }>({ connected: false, numbersCount: 0 });
   const voiceSectionRef = useRef<HTMLDivElement | null>(null);
+  const guideStep = useGuideStep();
+
+  useEffect(() => {
+    if (guideStep === "setup-1" || guideStep === "setup-2" || guideStep === "setup-3") {
+      setShowVoiceSetup(true);
+      setTimeout(() => {
+        voiceSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 150);
+    }
+  }, [guideStep]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -468,6 +480,7 @@ export function ChannelIntegrationsManager({
       <div
         ref={voiceSectionRef}
         id="voice-agents"
+        data-guide="tour-2 setup-1 setup-account setup-number setup-share-number setup-api-key"
         className="rounded-xl border border-border/60 bg-card/50 p-4 space-y-4"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -515,6 +528,7 @@ export function ChannelIntegrationsManager({
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+            <VoiceSetupGuideButton />
             <Button
               type="button"
               size="sm"

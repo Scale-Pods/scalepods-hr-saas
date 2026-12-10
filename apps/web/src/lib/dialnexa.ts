@@ -488,7 +488,7 @@ export async function syncDialnexaAgentConfig(
   const apiKey = params.api_key || process.env.DIALNEXA_API_KEY || DEFAULT_DIALNEXA_API_KEY;
   const { agentName, role, welcomeMsg, fullPrompt, resolvedVoiceId } =
     buildDialnexaAgentPayload(params);
-  const agentTitle = (params.agent_title?.trim() || `${role} (${agentName})`).slice(0, 70);
+  const agentTitle = (params.agent_title?.trim() || role).slice(0, 70);
 
   const shouldCreate =
     Boolean(params.createIfMissing) &&

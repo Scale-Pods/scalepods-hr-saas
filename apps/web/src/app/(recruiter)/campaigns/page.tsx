@@ -252,7 +252,7 @@ function CampaignsContent() {
   };
 
   return (
-    <div className="space-y-6">
+    <div data-guide="tour-3 watch" className="space-y-6">
       {/* Top Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">

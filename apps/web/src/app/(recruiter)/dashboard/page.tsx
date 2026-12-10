@@ -423,7 +423,7 @@ export default function DashboardPage() {
   const trendData = trend14.map((v, i) => ({ i, v }));
 
   return (
-    <div className="animate-glass-fade space-y-6">
+    <div data-guide="tour-overview" className="animate-glass-fade space-y-6">
       {/* ── Hero Section ── */}
       <div className="ref-dash-hero">
         {/* Left: greeting + actions */}

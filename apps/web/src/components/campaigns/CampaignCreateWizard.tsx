@@ -60,6 +60,7 @@ import { DEFAULT_DIALNEXA_AGENT_ID } from "@/lib/dialnexa";
 import { extractTextFromFile } from "@/lib/extract-text";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
+import { emitVoiceChanged } from "@/lib/voice/setup/bus";
 import { callWorkflow } from "@/lib/webhooks";
 
 interface CampaignCreated {
@@ -859,6 +860,10 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
         }
       }
 
+      if (hasVoiceRound) {
+        emitVoiceChanged();
+      }
+
       await queryClient.invalidateQueries({ queryKey: campaignsKey });
 
       isSubmittedRef.current = true;
@@ -1353,12 +1358,14 @@ export function CampaignCreateWizard({ onSuccess, onCancel }: CampaignCreateWiza
                 onChange={(patch) => updateRound(i, patch)}
                 voiceConfigSlot={
                   r.round_type === "ai_voice_call" ? (
-                    <CampaignVoiceAgentSelector
-                      value={dialnexaConfig}
-                      onChange={setDialnexaConfig}
-                      jobTitle={name}
-                      jobDescription={jdText}
-                    />
+                    <div data-guide="launch-1 launch-campaign">
+                      <CampaignVoiceAgentSelector
+                        value={dialnexaConfig}
+                        onChange={setDialnexaConfig}
+                        jobTitle={name}
+                        jobDescription={jdText}
+                      />
+                    </div>
                   ) : undefined
                 }
               />

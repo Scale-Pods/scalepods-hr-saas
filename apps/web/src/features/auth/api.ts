@@ -38,6 +38,13 @@ export async function signUp({ email, password }: Credentials) {
     password,
     options: {
       emailRedirectTo: `${origin}/auth/callback`,
+      data: {
+        voice_guide: {
+          status: "active",
+          stepId: "welcome",
+          maxStepId: "welcome",
+        },
+      },
     },
   });
   if (error) throw error;

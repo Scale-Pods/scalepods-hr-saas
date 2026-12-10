@@ -1122,7 +1122,7 @@ export const RECOMMENDED_DIALNEXA_AGENTS: RecommendedDialnexaAgentPreset[] = [
       "10 min max · Patient pacing",
     ],
     config: {
-      agent_title: "Technical Screening Engineer (Aditi)",
+      agent_title: "Technical Screening Engineer",
       description: "Technical stack, architecture, debugging, and notice period phone screener.",
       voice: "aditi",
       model: "gpt-4o",
@@ -1151,7 +1151,7 @@ export const RECOMMENDED_DIALNEXA_AGENTS: RecommendedDialnexaAgentPreset[] = [
       "5 min max · Direct flow",
     ],
     config: {
-      agent_title: "General Pre-Screen Recruiter (Rohan)",
+      agent_title: "General Pre-Screen Recruiter",
       description: "Fast initial qualification covering background, availability, and CTC.",
       voice: "rohan",
       model: "gpt-4o-mini",
@@ -1176,7 +1176,7 @@ export const RECOMMENDED_DIALNEXA_AGENTS: RecommendedDialnexaAgentPreset[] = [
       "Warm, reflective conversationalist built to evaluate team dynamics, feedback handling, and role alignment.",
     highlights: ["Ananya Voice (Warm Indian)", "Claude 3.5 · Soniox STT", "8 min max · Empathetic"],
     config: {
-      agent_title: "Culture & Availability Specialist (Ananya)",
+      agent_title: "Culture & Availability Specialist",
       description: "Assesses team collaboration, communication clarity, and schedule fit.",
       voice: "ananya",
       model: "claude-3-5-sonnet",
@@ -1190,35 +1190,6 @@ export const RECOMMENDED_DIALNEXA_AGENTS: RecommendedDialnexaAgentPreset[] = [
       end_call_on_silence_sec: 25,
       prompt: DIALNEXA_TEMPLATES[2].prompt,
       first_message: DIALNEXA_TEMPLATES[2].first_message,
-    },
-  },
-  {
-    id: "sales_recruiter",
-    title: "Sales & Growth Recruiter",
-    badge: "GTM & Revenue",
-    tagline: "Pitch delivery, quota attainment & objection handling",
-    description:
-      "Confident, high-energy screener tailored for SDR, AE, Partnerships, and Business Development hiring.",
-    highlights: [
-      "Kabir Voice (Confident Indian)",
-      "GPT-4o Mini · Deepgram STT",
-      "6 min max · Energetic",
-    ],
-    config: {
-      agent_title: "Sales & Growth Recruiter (Kabir)",
-      description: "Evaluates quota achievement, sales cycle length, and objection handling.",
-      voice: "kabir",
-      model: "gpt-4o-mini",
-      llm_auto: true,
-      llm_temperature: 0.5,
-      transcriber_auto: true,
-      transcriber_id: "trs_deepgram_nova_2",
-      response_eagerness: 0.3,
-      interruption_sensitivity: 0.55,
-      max_duration_seconds: 360,
-      end_call_on_silence_sec: 20,
-      prompt: DIALNEXA_TEMPLATES[3].prompt,
-      first_message: DIALNEXA_TEMPLATES[3].first_message,
     },
   },
 ];

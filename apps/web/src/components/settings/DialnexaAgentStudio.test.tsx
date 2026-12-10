@@ -75,7 +75,7 @@ describe("DialnexaAgentStudio", () => {
 
     await waitFor(() => {
       expect(capturedPayload).toMatchObject({
-        agent_title: "Technical Screening Engineer (Aditi)",
+        agent_title: "Technical Screening Engineer",
         llm_auto: true,
         transcriber_auto: true,
         is_published: true,

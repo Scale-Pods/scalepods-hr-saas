@@ -7,6 +7,7 @@ import { ScalePodsDashboardChat } from "@/components/agent/ScalePodsDashboardCha
 import { AppShell, type BillingStatus } from "@/components/shared/AppShell";
 import { LoadingScreen } from "@/components/shared/LoadingScreen";
 import { OnboardingModal } from "@/components/shared/OnboardingModal";
+import { VoiceGuideProvider } from "@/components/voice/guide/voice-guide";
 import { useAccount, useCompanyDomain } from "@/features/account/hooks";
 
 const BILLING_STATUSES: BillingStatus[] = [
@@ -46,7 +47,7 @@ export function RecruiterClientShell({ children }: { children: React.ReactNode }
   }
 
   return (
-    <>
+    <VoiceGuideProvider>
       <AppShell
         tier={account?.tier ?? "free"}
         billingStatus={toBillingStatus(account?.billing_status)}
@@ -63,6 +64,6 @@ export function RecruiterClientShell({ children }: { children: React.ReactNode }
         />
       </AppShell>
       <ScalePodsDashboardChat />
-    </>
+    </VoiceGuideProvider>
   );
 }

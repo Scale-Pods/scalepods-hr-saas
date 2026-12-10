@@ -23,6 +23,7 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { VoiceRestartGuideButton } from "@/components/voice/guide/voice-guide";
 import { useAccount } from "@/features/account/hooks";
 import type { DashboardAgentActionButton } from "@/features/agent/dashboardKnowledge";
 import { useSession } from "@/features/auth/hooks";
@@ -119,6 +120,19 @@ export function ScalePodsDashboardChat() {
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [isOpen]);
+
+  // Open prefilled support ticket when triggered from Setup Guide
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const custom = e as CustomEvent<{ subject?: string; category?: string }>;
+      setIsOpen(true);
+      setView("support_ticket");
+      if (custom.detail?.subject) setTicketSubject(custom.detail.subject);
+      if (custom.detail?.category) setTicketCategory(custom.detail.category);
+    };
+    window.addEventListener("sp:open-support", handler);
+    return () => window.removeEventListener("sp:open-support", handler);
+  }, []);
 
   const playChime = () => {
     if (!soundEnabled || typeof window === "undefined") return;
@@ -1010,16 +1024,19 @@ export function ScalePodsDashboardChat() {
                       <Send className="h-3.5 w-3.5" />
                     </button>
                   </form>
-                  <div className="mt-1.5 flex items-center justify-between px-1 text-[9px] text-slate-400">
+                  <div className="mt-1.5 flex items-center justify-between gap-2 px-1 text-[9px] text-slate-400">
                     <span>Powered by ScalePods AI</span>
-                    <button
-                      type="button"
-                      onClick={handleEscalateToSupport}
-                      className="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-medium cursor-pointer"
-                    >
-                      <LifeBuoy className="h-2.5 w-2.5" />
-                      Contact Support
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <VoiceRestartGuideButton />
+                      <button
+                        type="button"
+                        onClick={handleEscalateToSupport}
+                        className="text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-medium cursor-pointer"
+                      >
+                        <LifeBuoy className="h-2.5 w-2.5" />
+                        Contact Support
+                      </button>
+                    </div>
                   </div>
                 </div>
               </>

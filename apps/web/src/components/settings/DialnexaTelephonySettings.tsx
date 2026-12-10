@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { emitVoiceChanged, useGuideStep } from "@/lib/voice/setup/bus";
 
 export interface TelephonyPhoneNumber {
   id: string;
@@ -165,6 +166,13 @@ export function DialnexaTelephonySettings({
 
   const [activeTab, setActiveTab] = useState<NumberTab>("existing");
   const [mainTab, setMainTab] = useState<"agents" | "numbers" | "connection">("agents");
+  const guideStep = useGuideStep();
+
+  useEffect(() => {
+    if (guideStep === "setup-1") setMainTab("connection");
+    else if (guideStep === "setup-2") setMainTab("numbers");
+    else if (guideStep === "setup-3") setMainTab("agents");
+  }, [guideStep]);
 
   // Buy Plivo Number state
   const [searchCountry, setSearchCountry] = useState("IN");
@@ -246,6 +254,7 @@ export function DialnexaTelephonySettings({
       setApiKeyInput("");
       setShowKeyForm(false);
       showToast("DialNexa account connected and phone numbers updated.");
+      emitVoiceChanged();
       await loadStatus();
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : "Connection failed");
@@ -274,6 +283,7 @@ export function DialnexaTelephonySettings({
         await loadStatus();
       }
       showToast("Phone numbers refreshed from DialNexa.");
+      emitVoiceChanged();
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : "Sync failed");
     } finally {
@@ -354,6 +364,7 @@ export function DialnexaTelephonySettings({
       showToast(`Purchased ${phoneNum} successfully!`);
       await loadStatus();
       setActiveTab("existing");
+      emitVoiceChanged();
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : "Purchase failed");
     } finally {
@@ -394,6 +405,7 @@ export function DialnexaTelephonySettings({
       setSipNickname("");
       await loadStatus();
       setActiveTab("existing");
+      emitVoiceChanged();
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : "Could not connect your phone number.");
     } finally {
@@ -587,7 +599,10 @@ export function DialnexaTelephonySettings({
 
       {/* Phone Number Provisioning (3 Tabs) */}
       {connected && mainTab === "numbers" && (
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-4">
+        <div
+          data-guide="setup-2 setup-number"
+          className="rounded-lg border border-[var(--border)] bg-[var(--surface-0)] p-4"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
             <div className="flex flex-wrap gap-1.5">
               <Button
@@ -962,7 +977,11 @@ export function DialnexaTelephonySettings({
 
       {/* Voice AI Agents Studio (Create & Customize Agents in Settings) */}
       {connected && (
-        <div id="voice-agents" className={mainTab === "agents" ? "" : "hidden"}>
+        <div
+          id="voice-agents"
+          data-guide="setup-3 setup-agent setup-connect-number"
+          className={mainTab === "agents" ? "" : "hidden"}
+        >
           <DialnexaAgentStudio
             accessToken={accessToken}
             numbers={numbers}

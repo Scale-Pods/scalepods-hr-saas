@@ -67,6 +67,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { DIALNEXA_SETTINGS_HELP } from "@/features/agent/dialnexaSettingsHelp";
 import { DIALNEXA_VOICE_ID_MAP, resolveDialnexaVoiceId } from "@/lib/dialnexa";
 import { cn } from "@/lib/utils";
+import { emitVoiceChanged } from "@/lib/voice/setup/bus";
 import type { TelephonyPhoneNumber } from "./DialnexaTelephonySettings";
 
 export interface DialnexaStudioAgentItem {
@@ -1534,6 +1535,7 @@ export function DialnexaAgentStudio({
           : `Saved draft for "${title}".`,
       );
       await loadAgents();
+      emitVoiceChanged();
       return String(data.agent_id);
     } catch (err) {
       showErrorToast(err instanceof Error ? err.message : "Failed to save agent.");
