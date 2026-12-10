@@ -61,6 +61,10 @@ function SettingsPageInner() {
   const { account, refreshAccount } = useAccount();
   const { data: session } = useSession();
   const params = useSearchParams();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const tier = (account?.tier ?? "free") as keyof typeof TIER_LIMITS;
   const t = TIER_LIMITS[tier];
 
@@ -408,7 +412,7 @@ function SettingsPageInner() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Settings" subtitle={`${t.label} plan`} />
+      <PageHeader title="Settings" subtitle={mounted ? `${t.label} plan` : "\u00A0"} />
 
       <SectionCard
         title="Workspace & Profile"
@@ -456,7 +460,7 @@ function SettingsPageInner() {
               value={profileCompanyLogo}
               onChange={(e) => setProfileCompanyLogo(e.target.value)}
             />
-            {profileCompanyLogo.trim() && (
+            {mounted && profileCompanyLogo.trim() && (
               <div className="mt-2 flex items-center gap-3 rounded-md border border-border/40 bg-muted/20 p-2">
                 <span className="text-xs text-muted-foreground">Logo preview:</span>
                 {/* biome-ignore lint/performance/noImgElement: dynamic user logo preview URL cannot be statically configured in next.config images remotePatterns */}
@@ -814,7 +818,7 @@ function SettingsPageInner() {
         </div>
       )}
 
-      {account?.id && (!session?.user?.id || session.user.id === account.id) && (
+      {mounted && account?.id && (!session?.user?.id || session.user.id === account.id) && (
         <SectionCard
           title="Offer Letter Templates"
           subtitle="Manage company-wide offer letter templates used after candidate document verification."

@@ -131,6 +131,7 @@ export async function POST(req: Request) {
           voice_call_config?.from_number ||
           body.from_phone_number ||
           body.from_number,
+        phone_number_id: body.phone_number_id || voice_call_config?.phone_number_id,
       });
 
       if (syncResult.version_number !== undefined) {
@@ -166,11 +167,13 @@ export async function POST(req: Request) {
           }
         }
       }
-      if (syncResult.outbound_from_number) {
-        outboundFromNumber = syncResult.outbound_from_number;
-      }
-      if (syncResult.phone_number_id) {
-        outboundPhoneNumberId = syncResult.phone_number_id;
+      if (syncResult.success) {
+        if (syncResult.outbound_from_number) {
+          outboundFromNumber = syncResult.outbound_from_number;
+        }
+        if (syncResult.phone_number_id) {
+          outboundPhoneNumberId = syncResult.phone_number_id;
+        }
       }
     } catch (syncErr) {
       console.warn(

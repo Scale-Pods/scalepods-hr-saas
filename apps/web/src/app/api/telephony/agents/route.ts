@@ -187,6 +187,12 @@ function mapApiAgentToDto(
   const cv = ag.current_version || {};
   const rawPostCall = cv.postcall_analysis ?? cv.post_call_analysis ?? [];
   const postCallLlmId = rawPostCall.find((f) => Boolean(f.llm_id))?.llm_id ?? null;
+  const versions = (ag.versions ?? []).map((v) => ({
+    version_number: Number(v.version_number ?? 0),
+    version_title: v.version_title ?? undefined,
+    is_published: Boolean(v.is_published),
+  }));
+  const hasPublishedVersion = cv.is_published === true || versions.some((v) => v.is_published);
 
   return {
     id: ag.id || "",
@@ -197,7 +203,7 @@ function mapApiAgentToDto(
     title: ag.title || cv.title || ag.id || "DialNexa Agent",
     description: cv.description ?? undefined,
     version_title: cv.version_title ?? undefined,
-    is_published: cv.is_published ?? true,
+    is_published: cv.is_published !== undefined || versions.length > 0 ? hasPublishedVersion : true,
     voice_id: cv.voice_id || ag.voice_id,
     voice_model_id: cv.voice_model_id ?? undefined,
     llm_id: cv.llm_id ?? undefined,
@@ -767,6 +773,7 @@ export async function PATCH(req: Request) {
     );
 
     if (body.action === "assign_phone") {
+      let alreadyAttachedToThisAgent = false;
       try {
         const detailRes = await fetch(`https://api.dialnexa.com/v1/agents/${agentId}`, {
           headers: { Authorization: `Bearer ${apiKey}` },
@@ -777,6 +784,10 @@ export async function PATCH(req: Request) {
             data?: DialnexaApiAgent;
           };
           const existingNumbers = detailJson?.data?.outbound_phone_numbers ?? [];
+          alreadyAttachedToThisAgent = Boolean(
+            dialnexaPhoneNumberId?.trim() &&
+              existingNumbers.some((n) => n?.id === dialnexaPhoneNumberId.trim()),
+          );
           for (const existing of existingNumbers) {
             if (existing?.id && existing.id !== dialnexaPhoneNumberId) {
               await fetch(
@@ -808,7 +819,7 @@ export async function PATCH(req: Request) {
             }),
           },
         );
-        if (!attachRes.ok && attachRes.status !== 409) {
+        if (!attachRes.ok && !(attachRes.status === 409 && alreadyAttachedToThisAgent)) {
           const errJson = (await attachRes.json().catch(() => ({}))) as {
             message?: string;
             error?: string;

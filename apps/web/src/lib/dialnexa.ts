@@ -644,10 +644,16 @@ export async function syncDialnexaAgentConfig(
       }
       if (
         params.default_dynamic_variables &&
-        typeof params.default_dynamic_variables === "object" &&
-        Object.keys(params.default_dynamic_variables).length > 0
+        typeof params.default_dynamic_variables === "object"
       ) {
-        body.default_dynamic_variables = params.default_dynamic_variables;
+        const cleanedVars = Object.fromEntries(
+          Object.entries(params.default_dynamic_variables)
+            .filter(([k, v]) => k.trim().length > 0 && typeof v === "string" && v.trim().length > 0)
+            .map(([k, v]) => [k.trim(), v.trim()]),
+        );
+        if (Object.keys(cleanedVars).length > 0) {
+          body.default_dynamic_variables = cleanedVars;
+        }
       }
 
       if (typeof params.language_id === "string" && params.language_id.trim()) {
@@ -744,8 +750,10 @@ export async function syncDialnexaAgentConfig(
       if (typeof params.backchannel_frequency === "number") {
         body.backchannel_frequency = Math.max(0.1, Math.min(1, params.backchannel_frequency));
       }
-      if (typeof params.listening_backchannel === "boolean") {
-        body.listening_backchannel = params.listening_backchannel;
+      // Note: DialNexa returns 403 ("Only super admins can disable listening sounds")
+      // if listening_backchannel is explicitly set to false.
+      if (params.listening_backchannel === true) {
+        body.listening_backchannel = true;
       }
       if (typeof params.listening_backchannel_frequency === "number") {
         body.listening_backchannel_frequency = Math.max(
@@ -964,20 +972,74 @@ export async function syncDialnexaAgentConfig(
     );
 
     if (params.phone_number_id?.trim()) {
+      const requestedPhoneId = params.phone_number_id.trim();
       try {
-        await fetch(`https://api.dialnexa.com/v1/agents/${agentId}/phone-numbers`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
+        const attachRes = await fetch(
+          `https://api.dialnexa.com/v1/agents/${agentId}/phone-numbers`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              phone_number_id: requestedPhoneId,
+              direction: "outbound",
+            }),
           },
-          body: JSON.stringify({
-            phone_number_id: params.phone_number_id.trim(),
-            direction: "outbound",
-          }),
-        });
-      } catch {
-        // Non-blocking: agent is still created/updated even if phone number is already attached
+        );
+        if (!attachRes.ok) {
+          let alreadyAttachedToThisAgent = false;
+          if (attachRes.status === 409) {
+            try {
+              const verifyRes = await fetch(`https://api.dialnexa.com/v1/agents/${agentId}`, {
+                headers: { Authorization: `Bearer ${apiKey}` },
+              });
+              if (verifyRes.ok) {
+                const verifyJson = (await verifyRes.json().catch(() => ({}))) as {
+                  data?: { outbound_phone_numbers?: Array<{ id?: string }> };
+                };
+                alreadyAttachedToThisAgent = (verifyJson?.data?.outbound_phone_numbers ?? []).some(
+                  (n) => n?.id === requestedPhoneId,
+                );
+              }
+            } catch {
+              // If verification fails, surface the 409 error below
+            }
+          }
+          if (!alreadyAttachedToThisAgent) {
+            const attachErr = (await attachRes.json().catch(() => ({}))) as {
+              message?: string;
+              error?: string;
+            };
+            const errMsg =
+              attachErr.message ||
+              attachErr.error ||
+              `DialNexa phone number assignment failed with HTTP ${attachRes.status}`;
+            console.warn("DialNexa phone number assignment warning:", errMsg);
+            return {
+              success: false,
+              agent_id: agentId,
+              version_number: finalVersionNumber,
+              voice_id: resolvedVoiceId,
+              error: errMsg,
+              outbound_from_number: outboundFromNumber,
+              phone_number_id: outboundPhoneNumberId,
+            };
+          }
+        }
+      } catch (attachErr) {
+        const errMsg = attachErr instanceof Error ? attachErr.message : String(attachErr);
+        console.warn("DialNexa phone number assignment exception:", errMsg);
+        return {
+          success: false,
+          agent_id: agentId,
+          version_number: finalVersionNumber,
+          voice_id: resolvedVoiceId,
+          error: errMsg,
+          outbound_from_number: outboundFromNumber,
+          phone_number_id: outboundPhoneNumberId,
+        };
       }
     }
 

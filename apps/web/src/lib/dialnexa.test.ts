@@ -385,5 +385,210 @@ describe("DialNexa Integration Lib", () => {
 
       vi.unstubAllGlobals();
     });
+
+    it("omits listening_backchannel when false and attaches phone_number_id after publishing", async () => {
+      const calls: Array<{ url: string; method: string; body: Record<string, unknown> }> = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+          const method = init?.method || "GET";
+          const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+          calls.push({ url, method, body });
+
+          if (method === "POST" && url === "https://api.dialnexa.com/v1/agents") {
+            return {
+              ok: true,
+              json: async () => ({
+                data: { id: "agent_camp_002", current_version_number: 0 },
+              }),
+            };
+          }
+
+          if (method === "PATCH" && url === "https://api.dialnexa.com/v1/agents/agent_camp_002") {
+            return {
+              ok: true,
+              json: async () => ({
+                data: { current_version_number: 0 },
+              }),
+            };
+          }
+
+          if (
+            method === "POST" &&
+            url === "https://api.dialnexa.com/v1/agents/agent_camp_002/phone-numbers"
+          ) {
+            return {
+              ok: true,
+              status: 201,
+              json: async () => ({ success: true }),
+            };
+          }
+
+          return { ok: false, status: 404, json: async () => ({}) };
+        }),
+      );
+
+      const res = await createDialnexaAgentForCampaign({
+        agent_title: "Listening Safe Agent",
+        role_title: "Backend Engineer",
+        voice: "aditi",
+        prompt: "Screen candidate.",
+        listening_backchannel: false,
+        phone_number_id: "phn_12345",
+      });
+
+      expect(res.success).toBe(true);
+      expect(res.agent_id).toBe("agent_camp_002");
+      expect(calls).toHaveLength(3);
+      expect(calls[1].body).not.toHaveProperty("listening_backchannel");
+      expect(calls[1].body.is_published).toBe(true);
+      expect(calls[2].url).toBe("https://api.dialnexa.com/v1/agents/agent_camp_002/phone-numbers");
+      expect(calls[2].body).toEqual({ phone_number_id: "phn_12345", direction: "outbound" });
+
+      vi.unstubAllGlobals();
+    });
+
+    it("surfaces phone number assignment errors instead of silently succeeding", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+          const method = init?.method || "GET";
+          if (method === "POST" && url === "https://api.dialnexa.com/v1/agents") {
+            return {
+              ok: true,
+              json: async () => ({ data: { id: "agent_camp_003", current_version_number: 0 } }),
+            };
+          }
+          if (method === "PATCH" && url === "https://api.dialnexa.com/v1/agents/agent_camp_003") {
+            return {
+              ok: true,
+              json: async () => ({ data: { current_version_number: 0 } }),
+            };
+          }
+          if (
+            method === "POST" &&
+            url === "https://api.dialnexa.com/v1/agents/agent_camp_003/phone-numbers"
+          ) {
+            return {
+              ok: false,
+              status: 400,
+              json: async () => ({ message: "Phone number already assigned to another agent" }),
+            };
+          }
+          return { ok: false, status: 404, json: async () => ({}) };
+        }),
+      );
+
+      const res = await createDialnexaAgentForCampaign({
+        agent_title: "Phone Error Agent",
+        role_title: "Backend Engineer",
+        voice: "aditi",
+        prompt: "Screen candidate.",
+        phone_number_id: "phn_busy",
+      });
+
+      expect(res.success).toBe(false);
+      expect(res.agent_id).toBe("agent_camp_003");
+      expect(res.error).toContain("Phone number already assigned to another agent");
+
+      vi.unstubAllGlobals();
+    });
+
+    it("strips empty or whitespace-only default_dynamic_variables before sending PATCH", async () => {
+      let capturedPatchBody: Record<string, unknown> | null = null;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+          if (init?.method === "PATCH") {
+            capturedPatchBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+            return {
+              ok: true,
+              json: async () => ({ data: { current_version_number: 1 } }),
+            };
+          }
+          return {
+            ok: true,
+            json: async () => ({
+              data: {
+                current_version_number: 0,
+                versions: [{ version_number: 0, is_published: true }],
+              },
+            }),
+          };
+        }),
+      );
+
+      const res = await syncDialnexaAgentConfig({
+        agent_id: "agent_dyn_001",
+        prompt: "Screen {{candidate_name}}.",
+        default_dynamic_variables: {
+          candidate_name: "",
+          company_name: "   ",
+          job_title: "Backend Engineer",
+        },
+      });
+
+      expect(res.success).toBe(true);
+      expect(
+        (capturedPatchBody as Record<string, unknown> | null)?.default_dynamic_variables,
+      ).toEqual({
+        job_title: "Backend Engineer",
+      });
+
+      vi.unstubAllGlobals();
+    });
+
+    it("surfaces 409 phone assignment conflict when the number is not attached to this agent", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+          const method = init?.method || "GET";
+          if (method === "POST" && url === "https://api.dialnexa.com/v1/agents") {
+            return {
+              ok: true,
+              json: async () => ({ data: { id: "agent_camp_409", current_version_number: 0 } }),
+            };
+          }
+          if (method === "PATCH" && url === "https://api.dialnexa.com/v1/agents/agent_camp_409") {
+            return {
+              ok: true,
+              json: async () => ({ data: { current_version_number: 0 } }),
+            };
+          }
+          if (
+            method === "POST" &&
+            url === "https://api.dialnexa.com/v1/agents/agent_camp_409/phone-numbers"
+          ) {
+            return {
+              ok: false,
+              status: 409,
+              json: async () => ({
+                message: "Phone number is already assigned to another agent",
+              }),
+            };
+          }
+          if (method === "GET" && url === "https://api.dialnexa.com/v1/agents/agent_camp_409") {
+            return {
+              ok: true,
+              json: async () => ({ data: { outbound_phone_numbers: [] } }),
+            };
+          }
+          return { ok: false, status: 404, json: async () => ({}) };
+        }),
+      );
+
+      const res = await createDialnexaAgentForCampaign({
+        agent_title: "Conflict Agent",
+        role_title: "Backend Engineer",
+        voice: "aditi",
+        prompt: "Screen candidate.",
+        phone_number_id: "phn_in_use",
+      });
+
+      expect(res.success).toBe(false);
+      expect(res.error).toContain("Phone number is already assigned to another agent");
+
+      vi.unstubAllGlobals();
+    });
   });
 });

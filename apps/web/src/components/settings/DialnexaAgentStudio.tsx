@@ -503,7 +503,7 @@ function createInitialAgentDraft(
       kb_min_score: 0.5,
       lead_memory_enabled: false,
       lead_memory_save_enabled: false,
-      listening_backchannel: false,
+      listening_backchannel: true,
       listening_backchannel_frequency: 0.8,
       email_capture: false,
       phone_capture: false,
@@ -588,7 +588,7 @@ function createInitialAgentDraft(
     reminder_message_content: "",
     response_eagerness: 0.5,
     interruption_sensitivity: 0.5,
-    listening_backchannel: false,
+    listening_backchannel: true,
     listening_backchannel_frequency: 0.8,
     email_capture: false,
     phone_capture: false,
@@ -669,7 +669,7 @@ function mapDtoToConfig(
     emotion_tags_enabled: Boolean(dto.emotion_tags_enabled),
     response_eagerness: dto.response_eagerness ?? 0.5,
     interruption_sensitivity: dto.interruption_sensitivity ?? 0.5,
-    listening_backchannel: Boolean(dto.listening_backchannel),
+    listening_backchannel: dto.listening_backchannel ?? true,
     listening_backchannel_frequency: dto.listening_backchannel_frequency ?? 0.8,
     email_capture: Boolean(dto.email_capture),
     phone_capture: Boolean(dto.phone_capture),
@@ -2139,16 +2139,23 @@ export function DialnexaAgentStudio({
                           v{ag.current_version_number}
                         </Badge>
                       )}
-                      <Badge
-                        className={cn(
-                          "text-[10px]",
-                          ag.is_published === false
-                            ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
-                            : "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-                        )}
-                      >
-                        {ag.is_published === false ? "Draft" : "Published"}
-                      </Badge>
+                      {(() => {
+                        const isPublished =
+                          ag.is_published !== false ||
+                          Boolean(ag.versions?.some((v) => v.is_published));
+                        return (
+                          <Badge
+                            className={cn(
+                              "text-[10px]",
+                              !isPublished
+                                ? "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                                : "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+                            )}
+                          >
+                            {!isPublished ? "Draft" : "Published"}
+                          </Badge>
+                        );
+                      })()}
                       {ag.pipeline_type && (
                         <Badge variant="outline" className="text-[10px]">
                           {ag.pipeline_type === "Speech_To_Speech"
