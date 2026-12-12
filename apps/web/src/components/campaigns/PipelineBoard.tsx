@@ -187,6 +187,11 @@ export function PipelineBoard({
   // Bulk advance dialog state
   const [isBulkAdvanceOpen, setIsBulkAdvanceOpen] = useState(false);
   const [bulkStageKey, setBulkStageKey] = useState<BulkAdvanceStageKey>("needs_review");
+  const [bulkTargetStage, setBulkTargetStage] = useState<string>("next");
+  const [bulkScoreBasis, setBulkScoreBasis] = useState<"stage" | "resume">("stage");
+  const [bulkIncludeIncomplete, setBulkIncludeIncomplete] = useState(false);
+  const [bulkOverrideReason, setBulkOverrideReason] = useState("");
+  const [bulkSuppressNotifications, setBulkSuppressNotifications] = useState(true);
   const [bulkThresholdInput, setBulkThresholdInput] = useState("70");
   const [isBulkAdvancing, setIsBulkAdvancing] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
@@ -325,6 +330,25 @@ export function PipelineBoard({
     return opts;
   }, [candidates, rounds]);
 
+  const bulkTargetOptions = useMemo(() => {
+    const opts: Array<{ value: string; label: string }> = [
+      { value: "next", label: "Next Stage (Default)" },
+    ];
+    const currentRoundNum =
+      bulkStageKey === "needs_review" ? 0 : Number(bulkStageKey.replace("round_", ""));
+    const sortedRounds = [...rounds].sort((a, b) => a.round_number - b.round_number);
+    for (const r of sortedRounds) {
+      if (r.round_number > currentRoundNum) {
+        opts.push({
+          value: `round_${r.round_number}`,
+          label: `Round ${r.round_number}${r.round_number > currentRoundNum + 1 ? " (Skip intermediate)" : ""}`,
+        });
+      }
+    }
+    opts.push({ value: "document_verification", label: "Document Verification" });
+    return opts;
+  }, [rounds, bulkStageKey]);
+
   const parsedBulkThreshold = useMemo(() => {
     const num = Number(bulkThresholdInput);
     if (!Number.isFinite(num)) return 0;
@@ -336,8 +360,15 @@ export function PipelineBoard({
       getEligibleBulkAdvanceCandidates(candidates, {
         stageKey: bulkStageKey,
         threshold: parsedBulkThreshold,
+        scoreBasis: bulkStageKey === "needs_review" ? "stage" : bulkScoreBasis,
+        includeIncomplete: bulkStageKey === "needs_review" ? false : bulkIncludeIncomplete,
       }),
-    [candidates, bulkStageKey, parsedBulkThreshold],
+    [candidates, bulkStageKey, parsedBulkThreshold, bulkScoreBasis, bulkIncludeIncomplete],
+  );
+
+  const bulkOverrideCount = useMemo(
+    () => bulkEligibility.eligible.filter((e) => e.needsOverride).length,
+    [bulkEligibility.eligible],
   );
 
   const openBulkAdvanceModal = () => {
@@ -346,12 +377,22 @@ export function PipelineBoard({
       setBulkStageKey(firstWithCandidates.key);
       setBulkThresholdInput(String(firstWithCandidates.defaultThreshold));
     }
+    setBulkTargetStage("next");
+    setBulkScoreBasis("stage");
+    setBulkIncludeIncomplete(false);
+    setBulkOverrideReason("");
+    setBulkSuppressNotifications(true);
     setBulkProgress(null);
     setIsBulkAdvanceOpen(true);
   };
 
   const handleBulkStageChange = (nextKey: BulkAdvanceStageKey) => {
     setBulkStageKey(nextKey);
+    setBulkTargetStage("next");
+    if (nextKey === "needs_review") {
+      setBulkScoreBasis("stage");
+      setBulkIncludeIncomplete(false);
+    }
     const opt = bulkStageOptions.find((o) => o.key === nextKey);
     if (opt) {
       setBulkThresholdInput(String(opt.defaultThreshold));
@@ -363,47 +404,69 @@ export function PipelineBoard({
     const targets = bulkEligibility.eligible;
     if (targets.length === 0) return;
 
+    const needsOverride = bulkOverrideCount > 0;
+    const cleanReason = bulkOverrideReason.trim();
+    if (needsOverride && !cleanReason) {
+      showErrorToast("Please enter an override reason for advancing incomplete candidates.");
+      return;
+    }
+
     setIsBulkAdvancing(true);
     setBulkProgress({ done: 0, total: targets.length });
 
-    let succeeded = 0;
-    let failed = 0;
-    const concurrency = 4;
+    try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
-    for (let i = 0; i < targets.length; i += concurrency) {
-      const chunk = targets.slice(i, i + concurrency);
-      const results = await Promise.allSettled(
-        chunk.map(({ candidate }) =>
-          decideApplication({
-            applicationId: candidate.application_id as string,
-            action: "advance",
-          }),
-        ),
-      );
-      for (const r of results) {
-        if (r.status === "fulfilled") succeeded += 1;
-        else failed += 1;
+      const res = await fetch("/api/applications/bulk-command", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          application_ids: targets.map(({ candidate }) => candidate.application_id as string),
+          target_stage: bulkTargetStage,
+          override_incomplete: bulkIncludeIncomplete,
+          override_reason: cleanReason || undefined,
+          suppress_skipped_notifications: bulkSuppressNotifications,
+        }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        succeeded?: number;
+        overridden?: number;
+        failedCount?: number;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        throw new Error(data.error || "Bulk advance failed.");
       }
-      setBulkProgress({ done: Math.min(targets.length, i + chunk.length), total: targets.length });
+
+      const succeeded = data.succeeded ?? 0;
+      const failed = data.failedCount ?? 0;
+      const overridden = data.overridden ?? 0;
+
+      setIsBulkAdvanceOpen(false);
+      if (succeeded > 0 && failed === 0) {
+        showToast(
+          `Advanced ${succeeded} candidate${succeeded === 1 ? "" : "s"}${
+            overridden > 0 ? ` (${overridden} via silent override)` : ""
+          }.`,
+        );
+      } else if (succeeded > 0 && failed > 0) {
+        showErrorToast(
+          `Advanced ${succeeded} candidate${succeeded === 1 ? "" : "s"}, but ${failed} could not be advanced.`,
+        );
+      } else {
+        showErrorToast(`Failed to advance ${failed || targets.length} candidate(s).`);
+      }
+
+      onRefresh();
+    } catch (err) {
+      showErrorToast(err instanceof Error ? err.message : "Bulk advance failed.");
+    } finally {
+      setIsBulkAdvancing(false);
+      setBulkProgress(null);
     }
-
-    setIsBulkAdvancing(false);
-    setBulkProgress(null);
-    setIsBulkAdvanceOpen(false);
-
-    if (succeeded > 0 && failed === 0) {
-      showToast(
-        `Advanced ${succeeded} candidate${succeeded === 1 ? "" : "s"} (score >= ${parsedBulkThreshold}) to the next stage.`,
-      );
-    } else if (succeeded > 0 && failed > 0) {
-      showErrorToast(
-        `Advanced ${succeeded} candidate${succeeded === 1 ? "" : "s"}, but ${failed} could not be advanced.`,
-      );
-    } else {
-      showErrorToast(`Failed to advance ${failed} candidate${failed === 1 ? "" : "s"}.`);
-    }
-
-    onRefresh();
   };
 
   const isCandidateDocsVerified = (cand: ViewCandidate): boolean => {
@@ -1749,6 +1812,51 @@ export function PipelineBoard({
 
               <div className="space-y-1.5">
                 <label
+                  htmlFor="bulk-advance-target"
+                  className="text-xs font-semibold text-muted-foreground"
+                >
+                  Target Stage
+                </label>
+                <select
+                  id="bulk-advance-target"
+                  value={bulkTargetStage}
+                  disabled={isBulkAdvancing}
+                  onChange={(e) => setBulkTargetStage(e.target.value)}
+                  className="flex h-9 w-full rounded-lg border border-input bg-card px-3 py-1.5 text-sm font-medium text-foreground shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+                >
+                  {bulkTargetOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {bulkStageKey !== "needs_review" && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="bulk-score-basis"
+                    className="text-xs font-semibold text-muted-foreground"
+                  >
+                    Filter Score By
+                  </label>
+                  <select
+                    id="bulk-score-basis"
+                    value={bulkScoreBasis}
+                    disabled={isBulkAdvancing}
+                    onChange={(e) => setBulkScoreBasis(e.target.value as "stage" | "resume")}
+                    className="flex h-9 w-full rounded-lg border border-input bg-card px-3 py-1.5 text-sm font-medium text-foreground shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25"
+                  >
+                    <option value="stage">Current Round Score</option>
+                    <option value="resume">Resume Screening Score</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label
                   htmlFor="bulk-advance-threshold"
                   className="text-xs font-semibold text-muted-foreground"
                 >
@@ -1767,6 +1875,66 @@ export function PipelineBoard({
               </div>
             </div>
 
+            {bulkStageKey !== "needs_review" && (
+              <div className="space-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3 text-xs">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bulkIncludeIncomplete}
+                    disabled={isBulkAdvancing}
+                    onChange={(e) => setBulkIncludeIncomplete(e.target.checked)}
+                    className="mt-0.5 h-3.5 w-3.5 accent-primary"
+                  />
+                  <span>
+                    <span className="font-semibold text-foreground">
+                      Bypass incomplete round requirement (Bulk Override)
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      Include candidates who have not completed this round and advance them based on{" "}
+                      {bulkScoreBasis === "resume" ? "Resume Score" : "available score"}.
+                    </span>
+                  </span>
+                </label>
+
+                {(bulkIncludeIncomplete || bulkTargetStage !== "next") && (
+                  <>
+                    <label className="flex items-start gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={bulkSuppressNotifications}
+                        disabled={isBulkAdvancing}
+                        onChange={(e) => setBulkSuppressNotifications(e.target.checked)}
+                        className="mt-0.5 h-3.5 w-3.5 accent-primary"
+                      />
+                      <span className="text-[11px] text-muted-foreground">
+                        <strong className="text-foreground">Silent skip:</strong> cancel pending
+                        reminders &amp; do not send candidate notifications for skipped rounds
+                      </span>
+                    </label>
+
+                    {bulkOverrideCount > 0 && (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="bulk-override-reason"
+                          className="text-[11px] font-semibold text-foreground"
+                        >
+                          Override Reason *
+                        </label>
+                        <Input
+                          id="bulk-override-reason"
+                          value={bulkOverrideReason}
+                          disabled={isBulkAdvancing}
+                          onChange={(e) => setBulkOverrideReason(e.target.value)}
+                          placeholder="e.g. Advancing based on resume score >= 70; AI interview skipped"
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
             {/* Live Match Summary */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/30 px-3.5 py-2.5 text-xs">
               <div className="flex items-center gap-2">
@@ -1774,6 +1942,7 @@ export function PipelineBoard({
                 <span className="font-semibold text-foreground">
                   {bulkEligibility.eligible.length} candidate
                   {bulkEligibility.eligible.length === 1 ? "" : "s"} will be advanced
+                  {bulkOverrideCount > 0 ? ` (${bulkOverrideCount} override)` : ""}
                 </span>
               </div>
               <div className="text-muted-foreground">
@@ -1786,11 +1955,11 @@ export function PipelineBoard({
             <div className="max-h-56 overflow-y-auto rounded-xl border border-border/70 divide-y divide-border/50">
               {bulkEligibility.eligible.length === 0 ? (
                 <div className="p-6 text-center text-xs text-muted-foreground">
-                  No completed candidates in this stage currently score {parsedBulkThreshold} or
+                  No eligible candidates in this stage currently score {parsedBulkThreshold} or
                   above.
                 </div>
               ) : (
-                bulkEligibility.eligible.map(({ candidate, score }) => (
+                bulkEligibility.eligible.map(({ candidate, score, needsOverride }) => (
                   <div
                     key={candidate.application_id || candidate.candidate_id}
                     className="flex items-center justify-between gap-3 px-3.5 py-2 text-xs"
@@ -1803,12 +1972,22 @@ export function PipelineBoard({
                         {candidate.email}
                       </p>
                     </div>
-                    <Badge
-                      variant="secondary"
-                      className="shrink-0 font-mono text-[11px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
-                    >
-                      {score}/100
-                    </Badge>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {needsOverride && (
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                        >
+                          Override
+                        </Badge>
+                      )}
+                      <Badge
+                        variant="secondary"
+                        className="font-mono text-[11px] bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                      >
+                        {score}/100
+                      </Badge>
+                    </div>
                   </div>
                 ))
               )}
@@ -1827,7 +2006,11 @@ export function PipelineBoard({
             </Button>
             <Button
               type="button"
-              disabled={isBulkAdvancing || bulkEligibility.eligible.length === 0}
+              disabled={
+                isBulkAdvancing ||
+                bulkEligibility.eligible.length === 0 ||
+                (bulkOverrideCount > 0 && !bulkOverrideReason.trim())
+              }
               onClick={handleConfirmBulkAdvance}
               className="rounded-xl text-xs gap-1.5"
             >

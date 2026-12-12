@@ -9,7 +9,6 @@ import {
   type DialnexaFunctionConfig,
   type DialnexaPostCallField,
   type DialnexaVoiceConfig,
-  getDialnexaVoiceName,
   RECOMMENDED_DIALNEXA_AGENTS,
   type RecommendedDialnexaAgentPreset,
 } from "@scalepods/core";
@@ -65,7 +64,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { DIALNEXA_SETTINGS_HELP } from "@/features/agent/dialnexaSettingsHelp";
-import { DIALNEXA_VOICE_ID_MAP, resolveDialnexaVoiceId } from "@/lib/dialnexa";
+import { resolveDialnexaVoiceId } from "@/lib/dialnexa";
 import { cn } from "@/lib/utils";
 import { emitVoiceChanged } from "@/lib/voice/setup/bus";
 import type { TelephonyPhoneNumber } from "./DialnexaTelephonySettings";
@@ -614,17 +613,10 @@ function createInitialAgentDraft(
   };
 }
 
-function matchVoiceKeyFromId(voiceId?: string): string | undefined {
-  if (!voiceId) return undefined;
-  const found = Object.entries(DIALNEXA_VOICE_ID_MAP).find(([, vid]) => vid === voiceId);
-  return found?.[0];
-}
-
 function mapDtoToConfig(
   dto: DialnexaStudioAgentItem,
   numbers: TelephonyPhoneNumber[],
 ): DialnexaVoiceConfig {
-  const matchedVoice = matchVoiceKeyFromId(dto.voice_id);
   const firstAttached = dto.outbound_phone_numbers?.[0];
   const matchedNum = numbers.find(
     (n) =>
@@ -641,7 +633,7 @@ function mapDtoToConfig(
     pipeline_type: dto.pipeline_type ?? "Cascaded",
     is_published: dto.is_published ?? true,
     agent_version_number: dto.current_version_number,
-    voice: matchedVoice || dto.voice_id || "",
+    voice: dto.voice_id || "",
     voice_id: dto.voice_id || "",
     voice_model_id: dto.voice_model_id ?? "",
     llm_id: dto.llm_id ?? "",
@@ -1756,40 +1748,27 @@ export function DialnexaAgentStudio({
             return required.every((lid) => v.languages!.some((l) => l.id === lid));
           })
         : catalog.voices;
-    const raw = sourceList
-      .filter((v) => Boolean(getVoiceSampleAudioUrl(v.id)))
-      .map((v) => ({
-        id: v.id,
-        name: (v.name || v.title || v.id).toLowerCase(),
-        label: `${v.name || v.title || v.id}${v.provider ? ` (${v.provider})` : ""}`,
-      }));
-    if (!isS2S) {
-      const seenNames = new Set(raw.map((v) => v.name));
+    const raw = sourceList.map((v) => ({
+      id: v.id,
+      name: (v.name || v.title || v.id).toLowerCase(),
+      label: `${v.name || v.title || v.id}${v.provider ? ` (${v.provider})` : ""}`,
+    }));
+    if (!isS2S && sourceList.length === 0) {
       for (const localVoice of DIALNEXA_VOICES) {
-        if (!localVoice.sampleAudioUrl) continue;
         if (
           voiceAccentFilter &&
           (localVoice.accent || "").toLowerCase() !== voiceAccentFilter.toLowerCase()
         ) {
           continue;
         }
-        const lowerLabel = localVoice.label.toLowerCase();
-        const lowerId = localVoice.id.toLowerCase();
-        if (seenNames.has(lowerLabel) || seenNames.has(lowerId)) continue;
-        seenNames.add(lowerLabel);
         raw.push({
           id: localVoice.id,
-          name: lowerLabel,
+          name: localVoice.label.toLowerCase(),
           label: `${localVoice.label} (${localVoice.provider})`,
         });
       }
     }
-    if (
-      draft.voice_id &&
-      loadedAgentMeta?.voice &&
-      getVoiceSampleAudioUrl(draft.voice_id) &&
-      !raw.some((v) => v.id === draft.voice_id)
-    ) {
+    if (draft.voice_id && loadedAgentMeta?.voice && !raw.some((v) => v.id === draft.voice_id)) {
       raw.unshift({
         id: draft.voice_id,
         name: (
@@ -1816,7 +1795,6 @@ export function DialnexaAgentStudio({
     draft.secondary_language_ids,
     draft.voice_id,
     loadedAgentMeta?.voice,
-    getVoiceSampleAudioUrl,
     voiceAccentFilter,
   ]);
 
@@ -1826,13 +1804,13 @@ export function DialnexaAgentStudio({
     const pool =
       isS2S && (catalog.s2s_voices?.length ?? 0) > 0 ? catalog.s2s_voices || [] : catalog.voices;
     for (const v of pool) {
-      if (v.accent && getVoiceSampleAudioUrl(v.id)) {
+      if (v.accent) {
         accents.add(v.accent.trim().toLowerCase());
       }
     }
-    if (!isS2S) {
+    if (!isS2S && pool.length === 0) {
       for (const localVoice of DIALNEXA_VOICES) {
-        if (localVoice.sampleAudioUrl && localVoice.accent) {
+        if (localVoice.accent) {
           accents.add(localVoice.accent.trim().toLowerCase());
         }
       }
@@ -1843,7 +1821,7 @@ export function DialnexaAgentStudio({
         value: a,
         label: a.charAt(0).toUpperCase() + a.slice(1),
       }));
-  }, [catalog.voices, catalog.s2s_voices, draft.pipeline_type, getVoiceSampleAudioUrl]);
+  }, [catalog.voices, catalog.s2s_voices, draft.pipeline_type]);
 
   const transcriberOptions = useMemo(() => {
     if (catalog.transcribers.length > 0) {
@@ -1988,8 +1966,8 @@ export function DialnexaAgentStudio({
       if (loadedAgentMeta?.voice && voiceId === draft.voice_id) {
         return loadedAgentMeta.voice.name || loadedAgentMeta.voice.title || voiceId;
       }
-      const key = matchVoiceKeyFromId(voiceId);
-      if (key) return getDialnexaVoiceName(key);
+      const localMatch = DIALNEXA_VOICES.find((v) => v.id === voiceId);
+      if (localMatch) return localMatch.label;
       return voiceId;
     },
     [catalog.voices, catalog.s2s_voices, draft.voice_id, loadedAgentMeta?.voice],
@@ -2776,11 +2754,10 @@ export function DialnexaAgentStudio({
                           value={draft.voice_id || ""}
                           onChange={(e) => {
                             const vid = e.target.value;
-                            const voiceKey = matchVoiceKeyFromId(vid);
                             setDraft({
                               ...draft,
                               voice_id: vid,
-                              voice: voiceKey || vid,
+                              voice: vid,
                               voice_model_id: "",
                             });
                           }}
@@ -3533,11 +3510,10 @@ export function DialnexaAgentStudio({
                               value={draft.voice_id || ""}
                               onChange={(e) => {
                                 const vid = e.target.value;
-                                const voiceKey = matchVoiceKeyFromId(vid);
                                 setDraft({
                                   ...draft,
                                   voice_id: vid,
-                                  voice: voiceKey || vid,
+                                  voice: vid,
                                   voice_model_id: "",
                                 });
                               }}

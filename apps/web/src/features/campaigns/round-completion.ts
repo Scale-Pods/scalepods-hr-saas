@@ -89,23 +89,30 @@ export function getCandidateStageScore(
 }
 
 export interface BulkAdvanceEligibilityResult {
-  eligible: Array<{ candidate: ViewCandidate; score: number }>;
+  eligible: Array<{ candidate: ViewCandidate; score: number; needsOverride: boolean }>;
   skippedBelowThreshold: number;
   skippedNotReady: number;
 }
 
 /**
- * Selects active candidates in `stageKey` who have completed the stage/evaluation
- * and meet `score >= threshold`.
+ * Selects active candidates in `stageKey` who meet `score >= threshold`.
+ * By default requires the current round to be completed; when `includeIncomplete`
+ * is true, incomplete candidates are also eligible (tagged with `needsOverride: true`),
+ * and `scoreBasis: "resume"` allows filtering by `resume_score` at any stage.
  */
 export function getEligibleBulkAdvanceCandidates(
   candidates: ViewCandidate[],
-  options: { stageKey: BulkAdvanceStageKey; threshold: number },
+  options: {
+    stageKey: BulkAdvanceStageKey;
+    threshold: number;
+    scoreBasis?: "stage" | "resume";
+    includeIncomplete?: boolean;
+  },
 ): BulkAdvanceEligibilityResult {
-  const { stageKey, threshold } = options;
+  const { stageKey, threshold, scoreBasis = "stage", includeIncomplete = false } = options;
   const normalizedThreshold = Number.isFinite(threshold) ? threshold : 0;
 
-  const eligible: Array<{ candidate: ViewCandidate; score: number }> = [];
+  const eligible: Array<{ candidate: ViewCandidate; score: number; needsOverride: boolean }> = [];
   let skippedBelowThreshold = 0;
   let skippedNotReady = 0;
 
@@ -118,19 +125,32 @@ export function getEligibleBulkAdvanceCandidates(
       continue;
     }
 
-    const score = getCandidateStageScore(cand, stageKey);
-    const isReady =
-      stageKey === "needs_review"
-        ? score != null
-        : isCandidateRoundCompleted(cand) && score != null;
-
-    if (!isReady || score == null) {
+    const roundCompleted = stageKey === "needs_review" ? true : isCandidateRoundCompleted(cand);
+    if (!roundCompleted && !includeIncomplete) {
       skippedNotReady += 1;
       continue;
     }
 
-    if (score >= normalizedThreshold) {
-      eligible.push({ candidate: cand, score });
+    const score =
+      scoreBasis === "resume"
+        ? (cand.resume_score ?? null)
+        : getCandidateStageScore(cand, stageKey);
+    const effectiveScore =
+      score == null && scoreBasis === "stage" && includeIncomplete
+        ? (cand.resume_score ?? null)
+        : score;
+
+    if (effectiveScore == null) {
+      skippedNotReady += 1;
+      continue;
+    }
+
+    if (effectiveScore >= normalizedThreshold) {
+      eligible.push({
+        candidate: cand,
+        score: effectiveScore,
+        needsOverride: !roundCompleted,
+      });
     } else {
       skippedBelowThreshold += 1;
     }

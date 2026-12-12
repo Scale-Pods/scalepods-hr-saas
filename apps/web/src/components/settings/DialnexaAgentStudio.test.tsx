@@ -619,7 +619,7 @@ describe("DialnexaAgentStudio", () => {
     vi.unstubAllGlobals();
   });
 
-  it("only keeps voices that have a preview audio sample", async () => {
+  it("uses exact DialNexa catalog voices and names without injecting mismatched local aliases", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -672,17 +672,14 @@ describe("DialnexaAgentStudio", () => {
 
     const quickVoiceSelect = screen.getByLabelText("Quick Voice Selector");
     expect(quickVoiceSelect.textContent).toContain("Ananya (cartesia)");
-    expect(quickVoiceSelect.textContent).toContain("Aditi (ElevenLabs)");
-    expect(quickVoiceSelect.textContent).toContain("Rohan (ElevenLabs)");
-    expect(quickVoiceSelect.textContent).toContain("Matilda (ElevenLabs)");
-    expect(quickVoiceSelect.textContent).not.toContain("Sagar (cartesia)");
-    expect(quickVoiceSelect.textContent).not.toContain("Apsara (elevenlabs)");
+    expect(quickVoiceSelect.textContent).toContain("Sagar (cartesia)");
+    expect(quickVoiceSelect.textContent).toContain("Apsara (elevenlabs)");
+    expect(quickVoiceSelect.textContent).not.toContain("Aditi (ElevenLabs)");
+    expect(quickVoiceSelect.textContent).not.toContain("Rohan (ElevenLabs)");
+    expect(quickVoiceSelect.textContent).not.toContain("Matilda (ElevenLabs)");
 
     fireEvent.click(screen.getByRole("button", { name: /Speech Settings/i }));
     const accentFilter = screen.getByLabelText("Filter voices by accent");
-    expect(accentFilter.textContent).toContain("American");
-    expect(accentFilter.textContent).toContain("Australian");
-    expect(accentFilter.textContent).toContain("British");
     expect(accentFilter.textContent).toContain("Indian");
     expect(accentFilter.textContent).not.toContain("african");
     expect(accentFilter.textContent).not.toContain("canadian");

@@ -102,4 +102,52 @@ describe("getEligibleBulkAdvanceCandidates", () => {
     expect(res.skippedBelowThreshold).toBe(1);
     expect(res.skippedNotReady).toBe(1);
   });
+
+  it("allows advancing incomplete round candidates by resume_score when includeIncomplete is enabled", () => {
+    const candidates = [
+      makeCandidate({
+        application_id: "a1",
+        current_stage: "Round 1",
+        current_round_number: 1,
+        round_instance_id: "ri-1",
+        interview_status: "not_started",
+        decision: "pending",
+        ai_interview_score: null,
+        resume_score: 84,
+      }),
+      makeCandidate({
+        application_id: "a2",
+        current_stage: "Round 1",
+        current_round_number: 1,
+        round_instance_id: "ri-2",
+        interview_status: "not_started",
+        decision: "pending",
+        ai_interview_score: null,
+        resume_score: 62,
+      }),
+      makeCandidate({
+        application_id: "a3",
+        current_stage: "Round 1",
+        current_round_number: 1,
+        round_instance_id: "ri-3",
+        interview_status: "evaluated",
+        decision: "completed",
+        ai_interview_score: 90,
+        resume_score: 78,
+      }),
+    ];
+
+    const res = getEligibleBulkAdvanceCandidates(candidates, {
+      stageKey: "round_1",
+      threshold: 75,
+      scoreBasis: "resume",
+      includeIncomplete: true,
+    });
+
+    expect(res.eligible.map((e) => e.candidate.application_id)).toEqual(["a1", "a3"]);
+    expect(res.eligible[0].needsOverride).toBe(true);
+    expect(res.eligible[1].needsOverride).toBe(false);
+    expect(res.skippedBelowThreshold).toBe(1);
+    expect(res.skippedNotReady).toBe(0);
+  });
 });
