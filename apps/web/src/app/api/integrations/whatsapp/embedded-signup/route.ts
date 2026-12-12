@@ -52,6 +52,7 @@ export async function POST(req: NextRequest) {
 
   const appId = process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || "";
   const appSecret = process.env.META_APP_SECRET || "";
+  const graphVersion = process.env.META_GRAPH_VERSION || "v25.0";
 
   let accessToken = "";
   const resolvedPhoneNumberId = clientPhoneId || "";
@@ -59,34 +60,52 @@ export async function POST(req: NextRequest) {
   let displayPhoneNumber = "";
   let verifiedBusinessName = "";
 
-  // 1. If Meta credentials are provided, exchange code for system/user token
-  if (appId && appSecret) {
-    try {
-      const tokenUrl = new URL("https://graph.facebook.com/v20.0/oauth/access_token");
-      tokenUrl.searchParams.append("client_id", appId);
-      tokenUrl.searchParams.append("client_secret", appSecret);
-      tokenUrl.searchParams.append("code", code);
+  // 1. Exchange authorization code for access token server-side (never exposed to browser)
+  if (!appId || !appSecret) {
+    return NextResponse.json(
+      { error: "Meta App credentials (META_APP_ID / META_APP_SECRET) are not configured." },
+      { status: 500 },
+    );
+  }
 
-      const tokenRes = await fetch(tokenUrl.toString());
-      if (tokenRes.ok) {
-        const tokenData = await tokenRes.json();
-        accessToken = tokenData.access_token || "";
-      } else {
-        console.warn(
-          "[api/integrations/whatsapp/embedded-signup] Meta token exchange warning:",
-          await tokenRes.text(),
-        );
-      }
-    } catch (err) {
-      console.warn("[api/integrations/whatsapp/embedded-signup] Meta token error:", err);
+  try {
+    const tokenRes = await fetch(`https://graph.facebook.com/${graphVersion}/oauth/access_token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: appId,
+        client_secret: appSecret,
+        code,
+      }).toString(),
+    });
+
+    if (!tokenRes.ok) {
+      const errText = await tokenRes.text();
+      console.error(
+        "[api/integrations/whatsapp/embedded-signup] Meta token exchange failed:",
+        errText,
+      );
+      return NextResponse.json(
+        { error: "Meta authorization code exchange failed. Please try connecting again." },
+        { status: 502 },
+      );
     }
+
+    const tokenData = await tokenRes.json();
+    accessToken = tokenData.access_token || "";
+    if (!accessToken) {
+      return NextResponse.json({ error: "Meta did not return an access token." }, { status: 502 });
+    }
+  } catch (err) {
+    console.error("[api/integrations/whatsapp/embedded-signup] Meta token error:", err);
+    return NextResponse.json({ error: "Failed to contact Meta OAuth server." }, { status: 502 });
   }
 
   // 2. Query phone number details if phone_number_id is available
   if (resolvedPhoneNumberId && accessToken) {
     try {
       const phoneRes = await fetch(
-        `https://graph.facebook.com/v20.0/${resolvedPhoneNumberId}?fields=display_phone_number,verified_name`,
+        `https://graph.facebook.com/${graphVersion}/${resolvedPhoneNumberId}?fields=display_phone_number,verified_name`,
         { headers: { Authorization: `Bearer ${accessToken}` } },
       );
       if (phoneRes.ok) {
@@ -102,12 +121,49 @@ export async function POST(req: NextRequest) {
   // 3. Subscribe WABA to app webhooks so delivery states hit /api/webhooks/whatsapp
   if (resolvedWabaId && accessToken) {
     try {
-      await fetch(`https://graph.facebook.com/v20.0/${resolvedWabaId}/subscribed_apps`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
+      const subRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${resolvedWabaId}/subscribed_apps`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${accessToken}` },
+        },
+      );
+      if (!subRes.ok) {
+        console.warn(
+          "[api/integrations/whatsapp/embedded-signup] Subscribe WABA warning:",
+          await subRes.text(),
+        );
+      }
     } catch (err) {
       console.warn("[api/integrations/whatsapp/embedded-signup] Subscribe WABA warning:", err);
+    }
+  }
+
+  // 4. Register phone number for WhatsApp Cloud API sending (no-op warning if already registered)
+  if (resolvedPhoneNumberId && accessToken) {
+    try {
+      const regRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${resolvedPhoneNumberId}/register`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            pin: process.env.WHATSAPP_DEFAULT_2FA_PIN || "123456",
+          }),
+        },
+      );
+      if (!regRes.ok) {
+        console.warn(
+          "[api/integrations/whatsapp/embedded-signup] Register phone warning:",
+          await regRes.text(),
+        );
+      }
+    } catch (err) {
+      console.warn("[api/integrations/whatsapp/embedded-signup] Register phone warning:", err);
     }
   }
 

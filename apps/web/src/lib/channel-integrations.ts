@@ -148,7 +148,7 @@ export async function resolveAccountWhatsAppSender(accountId: string): Promise<C
       phone_number: row.phone_number || undefined,
       phone_number_id: row.phone_number_id,
       waba_id: row.waba_id || undefined,
-      access_token: row.access_token || undefined,
+      access_token: row.access_token || process.env.META_SYSTEM_USER_TOKEN || undefined,
     };
   }
 

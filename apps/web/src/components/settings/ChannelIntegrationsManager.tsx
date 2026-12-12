@@ -76,9 +76,13 @@ export function ChannelIntegrationsManager({
       }, 200);
     }
   }, []);
-  const [metaConfig, setMetaConfig] = useState<{ app_id?: string; config_id?: string } | null>(
-    null,
-  );
+  const [metaConfig, setMetaConfig] = useState<{
+    app_id?: string;
+    config_id?: string;
+    graph_version?: string;
+  } | null>(null);
+  const [fbSdkReady, setFbSdkReady] = useState(false);
+  const waSessionInfoRef = useRef<{ waba_id?: string; phone_number_id?: string }>({});
 
   const [integrations, setIntegrations] = useState<AccountChannelIntegrationsSummary>({
     email: { connected: false },
@@ -117,7 +121,7 @@ export function ChannelIntegrationsManager({
     }
   }, [accessToken]);
 
-  // Load Meta App Config
+  // Load Meta App Config & Facebook JS SDK
   useEffect(() => {
     async function fetchMetaConfig() {
       try {
@@ -131,6 +135,38 @@ export function ChannelIntegrationsManager({
     void fetchMetaConfig();
   }, []);
 
+  useEffect(() => {
+    if (!metaConfig?.app_id || typeof window === "undefined") return;
+
+    const initSdk = () => {
+      if (!window.FB) return;
+      window.FB.init({
+        appId: metaConfig.app_id,
+        autoLogAppEvents: true,
+        xfbml: true,
+        version: metaConfig.graph_version || "v27.0",
+      });
+      setFbSdkReady(true);
+    };
+
+    if (window.FB) {
+      initSdk();
+      return;
+    }
+
+    window.fbAsyncInit = initSdk;
+
+    if (!document.getElementById("facebook-jssdk")) {
+      const script = document.createElement("script");
+      script.id = "facebook-jssdk";
+      script.src = "https://connect.facebook.net/en_US/sdk.js";
+      script.async = true;
+      script.defer = true;
+      script.crossOrigin = "anonymous";
+      document.body.appendChild(script);
+    }
+  }, [metaConfig?.app_id, metaConfig?.graph_version]);
+
   const didLoadRef = useRef(false);
 
   useEffect(() => {
@@ -139,50 +175,89 @@ export function ChannelIntegrationsManager({
     void loadStatus();
   }, [loadStatus]);
 
-  // Listen for Meta Embedded Signup message events from the popup window
+  const finalizeWhatsAppSignup = useCallback(
+    async (code: string) => {
+      try {
+        // Allow postMessage session info a brief moment to settle if FB.login callback fired first
+        if (!waSessionInfoRef.current.waba_id && !waSessionInfoRef.current.phone_number_id) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+        }
+
+        const { waba_id, phone_number_id } = waSessionInfoRef.current;
+        const res = await fetch("/api/integrations/whatsapp/embedded-signup", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          },
+          body: JSON.stringify({ code, waba_id, phone_number_id }),
+        });
+
+        if (res.ok) {
+          toast.success("WhatsApp Business Account connected successfully!");
+          waSessionInfoRef.current = {};
+          void loadStatus();
+        } else {
+          const err = await res.json().catch(() => ({}));
+          toast.error(err.error || "Failed to finalize WhatsApp connection.");
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to finalize WhatsApp connection.");
+      } finally {
+        setConnectingWhatsApp(false);
+      }
+    },
+    [accessToken, loadStatus],
+  );
+
+  // Listen for Meta Embedded Signup Session Info v3 postMessage events
   useEffect(() => {
-    const handleMetaMessage = async (event: MessageEvent) => {
-      // Security check: only trust facebook or meta domains
-      if (
-        !event.origin.includes("facebook.com") &&
-        !event.origin.includes("meta.com") &&
-        !event.origin.includes(window.location.origin)
-      ) {
+    const handleMetaMessage = (event: MessageEvent) => {
+      try {
+        const originUrl = new URL(event.origin);
+        const host = originUrl.hostname.toLowerCase();
+        if (
+          host !== "www.facebook.com" &&
+          host !== "web.facebook.com" &&
+          host !== "business.facebook.com" &&
+          !host.endsWith(".facebook.com")
+        ) {
+          return;
+        }
+      } catch {
         return;
       }
 
       try {
         const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+        if (data?.type !== "WA_EMBEDDED_SIGNUP") return;
 
-        if (data?.type === "WA_EMBEDDED_SIGNUP") {
-          const { code, waba_id, phone_number_id } = data.data || {};
-          if (code) {
-            setConnectingWhatsApp(true);
-            const res = await fetch("/api/integrations/whatsapp/embedded-signup", {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-              },
-              body: JSON.stringify({ code, waba_id, phone_number_id }),
-            });
-
-            if (res.ok) {
-              toast.success("WhatsApp Business Account connected successfully!");
-              void loadStatus();
-            } else {
-              const err = await res.json().catch(() => ({}));
-              toast.error(err.error || "Failed to finalize WhatsApp connection.");
-            }
-            setConnectingWhatsApp(false);
-          }
+        if (
+          data.event === "FINISH" ||
+          data.event === "FINISH_ONLY_WABA" ||
+          data.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING"
+        ) {
+          waSessionInfoRef.current = {
+            waba_id: data.data?.waba_id || waSessionInfoRef.current.waba_id,
+            phone_number_id: data.data?.phone_number_id || waSessionInfoRef.current.phone_number_id,
+          };
+        } else if (data.data?.waba_id || data.data?.phone_number_id) {
+          waSessionInfoRef.current = {
+            waba_id: data.data?.waba_id || waSessionInfoRef.current.waba_id,
+            phone_number_id: data.data?.phone_number_id || waSessionInfoRef.current.phone_number_id,
+          };
+        } else if (data.event === "CANCEL") {
+          setConnectingWhatsApp(false);
+        } else if (data.event === "ERROR") {
+          toast.error(data.data?.error_message || "WhatsApp signup encountered an error.");
+          setConnectingWhatsApp(false);
         }
       } catch {}
     };
 
     window.addEventListener("message", handleMetaMessage);
     return () => window.removeEventListener("message", handleMetaMessage);
-  }, [accessToken, loadStatus]);
+  }, []);
 
   // 1. Connect Email via Google OAuth2
   const handleConnectEmail = async () => {
@@ -236,50 +311,45 @@ export function ChannelIntegrationsManager({
     }
   };
 
-  // 3. Connect WhatsApp via Meta Embedded Signup
+  // 3. Connect WhatsApp via Meta Embedded Signup v4 (Facebook JS SDK)
   const handleConnectWhatsApp = () => {
-    setConnectingWhatsApp(true);
-
     const appId = metaConfig?.app_id;
     const configId = metaConfig?.config_id;
 
-    if (!appId) {
-      // If Meta App ID isn't set yet in env, guide recruiter to set credentials or use direct setup
+    if (!appId || !configId) {
       toast.info(
-        "Meta Developer App credentials not configured in environment. Please add META_APP_ID to enable Embedded Signup, or contact your administrator.",
+        "Meta Embedded Signup is not configured in environment. Please set META_APP_ID and META_CONFIG_ID.",
       );
-      setConnectingWhatsApp(false);
       return;
     }
 
-    // Launch Meta Embedded Signup popup
-    const redirectUri = encodeURIComponent(window.location.origin);
-    const url = `https://www.facebook.com/v20.0/dialog/oauth?client_id=${appId}&redirect_uri=${redirectUri}&response_type=code&scope=whatsapp_business_management,whatsapp_business_messaging&extras=${encodeURIComponent(
-      JSON.stringify({
-        feature: "whatsapp_embedded_signup",
-        version: 2,
-        ...(configId ? { setup: { config_id: configId } } : {}),
-      }),
-    )}`;
+    if (!fbSdkReady || !window.FB) {
+      toast.info("Meta SDK is still loading. Please try again in a moment.");
+      return;
+    }
 
-    const width = 600;
-    const height = 700;
-    const left = window.screenX + (window.outerWidth - width) / 2;
-    const top = window.screenY + (window.outerHeight - height) / 2;
+    setConnectingWhatsApp(true);
+    waSessionInfoRef.current = {};
 
-    const popup = window.open(
-      url,
-      "MetaWhatsAppSignup",
-      `width=${width},height=${height},left=${left},top=${top},scrollbars=yes`,
+    window.FB.login(
+      (response) => {
+        const code = response?.authResponse?.code;
+        if (!code) {
+          setConnectingWhatsApp(false);
+          return;
+        }
+        void finalizeWhatsAppSignup(code);
+      },
+      {
+        config_id: configId,
+        response_type: "code",
+        override_default_response_type: true,
+        extras: {
+          version: "v4",
+          setup: {},
+        },
+      },
     );
-
-    // Watch for popup close
-    const checkTimer = setInterval(() => {
-      if (!popup || popup.closed) {
-        clearInterval(checkTimer);
-        setConnectingWhatsApp(false);
-      }
-    }, 1000);
   };
 
   // 4. Disconnect WhatsApp

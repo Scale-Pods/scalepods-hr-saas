@@ -1,6 +1,22 @@
+import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
+
+function verifyMetaSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+  appSecret: string,
+): boolean {
+  if (!signatureHeader?.startsWith("sha256=")) {
+    return false;
+  }
+  const expected = `sha256=${crypto.createHmac("sha256", appSecret).update(rawBody).digest("hex")}`;
+  const sigBuf = Buffer.from(signatureHeader);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length) return false;
+  return crypto.timingSafeEqual(sigBuf, expBuf);
+}
 
 // GET: Meta WhatsApp Webhook Verification Challenge
 export async function GET(req: NextRequest) {
@@ -26,7 +42,26 @@ export async function GET(req: NextRequest) {
 // POST: Meta WhatsApp Statuses (delivered, read, sent, failed) & Inbound Messages
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const rawBody = await req.text();
+    if (!rawBody) {
+      return NextResponse.json({ status: "ignored_empty_payload" }, { status: 200 });
+    }
+
+    const appSecret = process.env.META_APP_SECRET || "";
+    if (appSecret) {
+      const sig = req.headers.get("x-hub-signature-256");
+      if (!verifyMetaSignature(rawBody, sig, appSecret)) {
+        console.warn("[api/webhooks/whatsapp] Invalid X-Hub-Signature-256 header");
+        return NextResponse.json({ error: "Invalid webhook signature" }, { status: 401 });
+      }
+    }
+
+    let body: Record<string, unknown> | null = null;
+    try {
+      body = JSON.parse(rawBody) as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ status: "ignored_invalid_json" }, { status: 200 });
+    }
     if (!body) {
       return NextResponse.json({ status: "ignored_empty_payload" }, { status: 200 });
     }
