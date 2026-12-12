@@ -1774,8 +1774,8 @@ export function PipelineBoard({
           if (!isBulkAdvancing) setIsBulkAdvanceOpen(open);
         }}
       >
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
+        <DialogContent className="sm:max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
+          <DialogHeader className="shrink-0">
             <DialogTitle className="flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-primary" />
               Bulk Advance by Score Threshold
@@ -1786,7 +1786,7 @@ export function PipelineBoard({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-1">
+          <div className="flex-1 min-h-0 overflow-y-auto space-y-3.5 py-1 pr-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label
@@ -1952,7 +1952,7 @@ export function PipelineBoard({
             </div>
 
             {/* Matching Candidates Preview */}
-            <div className="max-h-56 overflow-y-auto rounded-xl border border-border/70 divide-y divide-border/50">
+            <div className="max-h-44 overflow-y-auto rounded-xl border border-border/70 divide-y divide-border/50">
               {bulkEligibility.eligible.length === 0 ? (
                 <div className="p-6 text-center text-xs text-muted-foreground">
                   No eligible candidates in this stage currently score {parsedBulkThreshold} or
@@ -1994,7 +1994,7 @@ export function PipelineBoard({
             </div>
           </div>
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0 pt-2 border-t border-border/50">
             <Button
               type="button"
               variant="outline"
