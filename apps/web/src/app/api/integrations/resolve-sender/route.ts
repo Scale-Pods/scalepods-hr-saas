@@ -50,6 +50,7 @@ export async function GET(req: NextRequest) {
   const recruiterEmail = searchParams.get("recruiter_email") || undefined;
   const companyName = searchParams.get("company_name") || undefined;
   const templateName = searchParams.get("template_name") || undefined;
+  const stage = searchParams.get("stage") || undefined;
 
   if (!accountId || accountId === "null" || accountId === "undefined") {
     // Graceful platform fallback if accountId is not known
@@ -75,7 +76,7 @@ export async function GET(req: NextRequest) {
     }
 
     if (channel === "whatsapp") {
-      const result = await resolveAccountWhatsAppSender(accountId, templateName);
+      const result = await resolveAccountWhatsAppSender(accountId, templateName, stage);
       if (!internalSecret && isBrowserOriginRequest(req)) {
         const { access_token: _omit, ...safeResult } = result;
         return NextResponse.json(safeResult);

@@ -23,8 +23,74 @@ export interface WhatsAppTemplateStatusRecord {
   meta_id?: string;
   rejected_reason?: string;
   error?: string;
+  is_custom?: boolean;
   updated_at: string;
 }
+
+export interface WhatsAppStageMappingOption {
+  stage: string;
+  label: string;
+  defaultTemplate: string;
+}
+
+export const WHATSAPP_TEMPLATE_STAGES: readonly WhatsAppStageMappingOption[] = [
+  { stage: "interview_invite", label: "Interview Invite", defaultTemplate: "interview_invite_v1" },
+  {
+    stage: "booking_reminder_day1",
+    label: "Booking Reminder (Day 1)",
+    defaultTemplate: "booking_reminder_day1",
+  },
+  {
+    stage: "booking_reminder_day3",
+    label: "Booking Reminder (Day 3)",
+    defaultTemplate: "booking_reminder_day3",
+  },
+  {
+    stage: "booking_final_notice",
+    label: "Booking Final Notice",
+    defaultTemplate: "booking_final_notice",
+  },
+  {
+    stage: "pre_interview_24h",
+    label: "Pre-Interview (24h)",
+    defaultTemplate: "pre_interview_24h",
+  },
+  {
+    stage: "interview_link_today",
+    label: "Interview Link (Today)",
+    defaultTemplate: "interview_link_today",
+  },
+  {
+    stage: "assignment_issued",
+    label: "Assignment Invite",
+    defaultTemplate: "assignment_invite_v1",
+  },
+  {
+    stage: "assignment_reminder_24h",
+    label: "Assignment Reminder (24h)",
+    defaultTemplate: "assignment_reminder_24h",
+  },
+  {
+    stage: "ai_interview_invite",
+    label: "AI Interview Invite",
+    defaultTemplate: "ai_interview_invite_v1",
+  },
+  {
+    stage: "ai_interview_reminder_day1",
+    label: "AI Interview Reminder (Day 1)",
+    defaultTemplate: "ai_interview_reminder_day1",
+  },
+  {
+    stage: "ai_interview_reminder_day3",
+    label: "AI Interview Reminder (Day 3)",
+    defaultTemplate: "ai_interview_reminder_day3",
+  },
+  {
+    stage: "ai_interview_final_notice",
+    label: "AI Interview Final Notice",
+    defaultTemplate: "ai_interview_final_notice",
+  },
+];
 
 export interface WhatsAppTemplatesSummary {
   total: number;
@@ -186,7 +252,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, final notice to complete your AI interview for {{2}} at {{3}} before the link expires: {{4}}. Thank you.",
+      "Hi {{1}}, final reminder to complete your AI interview for {{2}} at {{3}} before the session closes: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -347,6 +413,21 @@ export async function fetchWabaTemplateStatuses({
       category: item?.category || def.category,
       meta_id: item?.id,
       rejected_reason: item?.rejected_reason,
+      is_custom: false,
+      updated_at: now,
+    };
+  }
+
+  for (const [name, item] of existing.entries()) {
+    if (templates[name]) continue;
+    templates[name] = {
+      name,
+      language: item.language || "en",
+      status: normalizeStatus(item.status),
+      category: item.category || "UTILITY",
+      meta_id: item.id,
+      rejected_reason: item.rejected_reason,
+      is_custom: true,
       updated_at: now,
     };
   }
@@ -356,6 +437,30 @@ export async function fetchWabaTemplateStatuses({
     summary: summarizeWhatsAppTemplates(templates),
     synced_at: now,
   };
+}
+
+async function postTemplateWithRetry(
+  url: string,
+  accessToken: string,
+  payload: Record<string, unknown>,
+): Promise<Response> {
+  let lastRes: Response | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    });
+    lastRes = res;
+    if (res.ok || (res.status !== 429 && res.status < 500)) {
+      return res;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return lastRes as Response;
 }
 
 /**
@@ -402,16 +507,10 @@ export async function provisionWhatsAppTemplates({
 
     const payload = buildCreatePayload(def, fallbackOverrides.get(def.name));
     try {
-      const createRes = await fetch(
+      const createRes = await postTemplateWithRetry(
         `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
-        },
+        accessToken,
+        payload,
       );
 
       if (createRes.ok) {
@@ -423,6 +522,7 @@ export async function provisionWhatsAppTemplates({
           status: normalizeStatus(created.status || "PENDING"),
           category: def.category,
           meta_id: created.id,
+          is_custom: false,
           updated_at: now,
         };
       } else {
@@ -432,7 +532,8 @@ export async function provisionWhatsAppTemplates({
           language: def.language,
           status: "ERROR",
           category: def.category,
-          error: `Meta (${createRes.status}): ${errBody.slice(0, 200)}`,
+          is_custom: false,
+          error: `Meta (${createRes.status}): ${errBody.slice(0, 240)}`,
           updated_at: now,
         };
       }
@@ -442,10 +543,25 @@ export async function provisionWhatsAppTemplates({
         language: def.language,
         status: "ERROR",
         category: def.category,
+        is_custom: false,
         error: err instanceof Error ? err.message : "Failed to create template",
         updated_at: now,
       };
     }
+  }
+
+  for (const [name, item] of existing.entries()) {
+    if (templates[name]) continue;
+    templates[name] = {
+      name,
+      language: item.language || "en",
+      status: normalizeStatus(item.status),
+      category: item.category || "UTILITY",
+      meta_id: item.id,
+      rejected_reason: item.rejected_reason,
+      is_custom: true,
+      updated_at: now,
+    };
   }
 
   return {
@@ -453,5 +569,113 @@ export async function provisionWhatsAppTemplates({
     summary: summarizeWhatsAppTemplates(templates),
     created_count: createdCount,
     synced_at: now,
+  };
+}
+
+export interface CreateCustomTemplateInput {
+  name: string;
+  language?: string;
+  category?: "UTILITY" | "MARKETING" | "AUTHENTICATION";
+  bodyText: string;
+  exampleValues?: string[];
+}
+
+export function extractTemplateVariableCount(bodyText: string): number {
+  const matches = bodyText.match(/\{\{(\d+)\}\}/g) || [];
+  let max = 0;
+  for (const m of matches) {
+    const n = Number(m.replace(/\D/g, ""));
+    if (n > max) max = n;
+  }
+  return max;
+}
+
+export function validateCustomTemplateInput(input: CreateCustomTemplateInput): string | null {
+  const name = input.name.trim();
+  if (!/^[a-z0-9_]{1,512}$/.test(name)) {
+    return "Template name must contain only lowercase letters, numbers, and underscores.";
+  }
+
+  const body = input.bodyText.trim();
+  if (!body) {
+    return "Template body text is required.";
+  }
+  if (/^\{\{\d+\}\}/.test(body) || /\{\{\d+\}\}$/.test(body)) {
+    return "Meta does not allow templates to start or end with a {{variable}}. Add text before/after variables.";
+  }
+
+  const varCount = extractTemplateVariableCount(body);
+  if (varCount > 0) {
+    const examples = input.exampleValues || [];
+    for (let i = 0; i < varCount; i += 1) {
+      if (!String(examples[i] || "").trim()) {
+        return `Sample value is required for variable {{${i + 1}}}.`;
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Submits a recruiter-created custom WhatsApp template to Meta for approval.
+ */
+export async function createCustomWhatsAppTemplate({
+  wabaId,
+  accessToken,
+  input,
+  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+}: {
+  wabaId: string;
+  accessToken: string;
+  input: CreateCustomTemplateInput;
+  graphVersion?: string;
+}): Promise<WhatsAppTemplateStatusRecord> {
+  const validationError = validateCustomTemplateInput(input);
+  if (validationError) {
+    throw new Error(validationError);
+  }
+
+  const name = input.name.trim();
+  const language = (input.language || "en").trim();
+  const category = input.category || "UTILITY";
+  const body = input.bodyText.trim();
+  const varCount = extractTemplateVariableCount(body);
+
+  const bodyComponent: Record<string, unknown> = {
+    type: "BODY",
+    text: body,
+  };
+  if (varCount > 0) {
+    bodyComponent.example = {
+      body_text: [(input.exampleValues || []).slice(0, varCount).map((v) => v.trim())],
+    };
+  }
+
+  const res = await postTemplateWithRetry(
+    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates`,
+    accessToken,
+    {
+      name,
+      language,
+      category,
+      components: [bodyComponent],
+    },
+  );
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Meta (${res.status}): ${errText.slice(0, 300)}`);
+  }
+
+  const created = (await res.json()) as { id?: string; status?: string };
+  return {
+    name,
+    language,
+    status: normalizeStatus(created.status || "PENDING"),
+    category,
+    meta_id: created.id,
+    is_custom: true,
+    updated_at: new Date().toISOString(),
   };
 }
