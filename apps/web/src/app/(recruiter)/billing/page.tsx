@@ -696,7 +696,7 @@ function TierCompareModal({
         )}
         <p className="mt-2 text-xs text-muted-foreground">
           Usage gates are indicative here; the credit guard enforces limits server-side.
-          {tierAtLeast(currentTier, "growth") ? " SMS & overage true-up are Enterprise-only." : ""}
+          {tierAtLeast(currentTier, "growth") ? " Overage true-up is Enterprise-only." : ""}
         </p>
       </DialogContent>
     </Dialog>

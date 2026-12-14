@@ -27,7 +27,7 @@ export const PLATFORM_KNOWLEDGE = {
       "Click 'New Campaign' in the top-right toolbar.",
       "Step 0 (Basics): Enter role name, openings (0 to infinite), hiring dates, and paste or upload the Job Description document.",
       "Step 1 (Rounds): Choose evaluation formats (AI Resume Screen, DialNexa Voice Phone Call, AI Video Interview, Human Interview, Practical Assignment) and set cutoff threshold scores (0-100).",
-      "Step 2 (Channels & Cadence): Configure touchpoint intervals across Email, WhatsApp, and SMS.",
+      "Step 2 (Channels & Cadence): Configure touchpoint intervals across Email and WhatsApp.",
     ],
     limits: {
       free: "1 open campaign",

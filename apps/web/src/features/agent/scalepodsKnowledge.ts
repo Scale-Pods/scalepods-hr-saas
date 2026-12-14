@@ -815,7 +815,7 @@ export function getScalePodsAnswer(userInput: string): AgentResponse {
         "3. **Growth Plan ($349/month)**\n" +
         "   - Unlimited resume screens, 200 AI interviews, 100 AI voice screening calls, take-home assignments, Google Calendar sync, up to 6 interview stages, metered overage.\n\n" +
         "4. **Enterprise Plan ($1,099/month or custom)**\n" +
-        "   - Unlimited resume screens, 6+ custom stages, full SMS cadence, dedicated RBAC workspaces, custom scoring rubrics, priority 24/7 SLA.\n\n" +
+        "   - Unlimited resume screens, 6+ custom stages, dedicated RBAC workspaces, custom scoring rubrics, priority 24/7 SLA.\n\n" +
         "*Payments are processed securely with enterprise-grade encryption and instant invoice generation.*",
       suggestions: [
         "Can I try for free first?",

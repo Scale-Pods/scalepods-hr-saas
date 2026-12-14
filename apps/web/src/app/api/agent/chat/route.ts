@@ -65,7 +65,7 @@ This Tool (ScalePods HR SaaS & Talent Intelligence Platform):
   1. Free Tier: $0/month - 10 resume screens/month, 1 active campaign, standard candidate tracking.
   2. Basic Plan: $149/month - 250 resume screens, 50 AI interviews, 20 AI voice screening calls, WhatsApp notifications, up to 4 interview stages.
   3. Growth Plan: $349/month - Unlimited resume screens, 200 AI interviews, 100 AI voice screening calls, take-home assignments, Google Calendar sync, up to 6 interview stages, metered overage.
-  4. Enterprise Plan: $1,099/month or custom - Unlimited resume screens, 6+ custom stages, full SMS cadence, dedicated RBAC workspaces, custom scoring rubrics, priority 24/7 SLA.
+  4. Enterprise Plan: $1,099/month or custom - Unlimited resume screens, 6+ custom stages, dedicated RBAC workspaces, custom scoring rubrics, priority 24/7 SLA.
 - Core Features: AI Resume Screening (PDF/Word extraction, 0-100% JD alignment score), AI Voice Phone Screening (conversational pre-screening calls via proprietary Voice AI engine), Interactive Live Video Assessments (Vision AI Proctoring), Self-Serve Google Calendar Booking, Automated WhatsApp reach-out, Decision Ledger.
 - Security: SOC-2 protocols, TLS 1.3, AES-256, strict Zero Data Training policy on candidate resumes.
 

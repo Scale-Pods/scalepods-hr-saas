@@ -116,12 +116,12 @@ describe("sourceEffectivenessRows", () => {
   it("falls back to the legacy source label and drops unlabelled rows", () => {
     const rows = sourceEffectivenessRows(
       reportsSchema.parse({
-        source_effectiveness: [{ source: "sms", conversations: 4 }, { delivered: 3 }],
+        source_effectiveness: [{ source: "whatsapp", conversations: 4 }, { delivered: 3 }],
       }),
     );
 
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.channel).toBe("sms");
+    expect(rows[0]?.channel).toBe("whatsapp");
     expect(rows[0]?.messages_sent).toBe(4);
   });
 

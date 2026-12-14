@@ -27,7 +27,6 @@ export interface TierLimits {
   /** Channel entitlements */
   whatsapp: boolean;
   voiceScreening: boolean;
-  sms: boolean;
   /** Round types */
   assignment: boolean;
   /** Recording/transcript retention window in days */
@@ -55,7 +54,6 @@ export const TIER_LIMITS: Record<Tier, TierLimits> = {
     offersPerMonth: 0,
     whatsapp: false,
     voiceScreening: false,
-    sms: false,
     assignment: false,
     retentionDays: 7,
     customIdentity: false,
@@ -72,7 +70,6 @@ export const TIER_LIMITS: Record<Tier, TierLimits> = {
     offersPerMonth: 5,
     whatsapp: true,
     voiceScreening: true,
-    sms: false,
     assignment: false,
     retentionDays: 30,
     customIdentity: false,
@@ -89,7 +86,6 @@ export const TIER_LIMITS: Record<Tier, TierLimits> = {
     offersPerMonth: 50,
     whatsapp: true,
     voiceScreening: true,
-    sms: false,
     assignment: true,
     retentionDays: 90,
     customIdentity: true,
@@ -106,7 +102,6 @@ export const TIER_LIMITS: Record<Tier, TierLimits> = {
     offersPerMonth: null,
     whatsapp: true,
     voiceScreening: true,
-    sms: true,
     assignment: true,
     retentionDays: 365,
     customIdentity: true,

@@ -42,7 +42,6 @@ function fromRow(
     offers_per_month: number | null;
     whatsapp: boolean;
     voice_screening: boolean;
-    sms: boolean;
     assignment: boolean;
     retention_days: number;
     custom_identity: boolean;
@@ -59,7 +58,6 @@ function fromRow(
     offersPerMonth: row.offers_per_month,
     whatsapp: row.whatsapp,
     voiceScreening: row.voice_screening,
-    sms: row.sms,
     assignment: row.assignment,
     retentionDays: row.retention_days,
     customIdentity: row.custom_identity,

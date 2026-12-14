@@ -197,11 +197,10 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
       expect(limitLabel(limits.offersPerMonth)).toBe("Unlimited");
     });
 
-    it("unlocks all channels including SMS", () => {
+    it("unlocks all supported channels", () => {
       expect(limits.whatsapp).toBe(true);
       expect(limits.voiceScreening).toBe(true);
-      expect(limits.sms).toBe(true);
-      expect(plan.reachOutChannels).toContain("sms");
+      expect(plan.reachOutChannels).toEqual(["email", "whatsapp"]);
     });
 
     it("enforces 365-day retention window", () => {

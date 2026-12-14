@@ -654,7 +654,7 @@ export type Database = {
           application_id?: string | null;
           round_instance_id: string | null;
           stage: string;
-          channel: "email" | "whatsapp" | "sms" | "voice_call" | "both";
+          channel: "email" | "whatsapp" | "voice_call" | "both";
           delivery_state: string;
           fallback_used: boolean;
           sent_at: string;
@@ -941,7 +941,6 @@ export type Database = {
           offers_per_month: number | null;
           whatsapp: boolean;
           voice_screening: boolean;
-          sms: boolean;
           assignment: boolean;
           retention_days: number;
           custom_identity: boolean;

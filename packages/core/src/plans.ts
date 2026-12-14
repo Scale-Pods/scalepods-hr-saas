@@ -1,7 +1,7 @@
 import type { RoundType, Tier } from "./types";
 
 export type OverageBehavior = "hard_stop" | "metered" | "committed_volume";
-export type ReachOutChannel = "email" | "whatsapp" | "sms";
+export type ReachOutChannel = "email" | "whatsapp";
 export type ReachOutCadence = "reduced" | "standard" | "full" | "configurable";
 export type SupportLevel = "email_48h" | "priority_24h" | "dedicated_csm" | null;
 export type PlanRoundType = RoundType | "custom";
@@ -118,7 +118,7 @@ export const PLANS: Record<Tier, Plan> = {
     concurrentAiSessions: null,
     offerLettersPerMonth: null,
     mediaRetentionDays: null,
-    reachOutChannels: ["email", "whatsapp", "sms"],
+    reachOutChannels: ["email", "whatsapp"],
     reachOutCadence: "configurable",
     roundTypesAvailable: [
       "ai_interview",

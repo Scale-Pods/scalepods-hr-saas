@@ -49,7 +49,6 @@ const FEATURE_ROWS: { label: string; ok: (t: TierLimits) => boolean }[] = [
   { label: "Automated voice screening", ok: (t) => t.voiceScreening },
   { label: "Assignment rounds", ok: (t) => t.assignment },
   { label: "Custom sending identity", ok: (t) => t.customIdentity },
-  { label: "SMS channel", ok: (t) => t.sms },
 ];
 
 export function BillingPage() {
@@ -260,7 +259,7 @@ function TierCompareModal({ open, onClose, currentTier }: { open: boolean; onClo
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
         Usage gates are indicative here; the credit guard enforces limits server-side.
-        {tierAtLeast(currentTier, "growth") ? " SMS & overage true-up are Enterprise-only." : ""}
+        {tierAtLeast(currentTier, "growth") ? " Overage true-up is Enterprise-only." : ""}
       </p>
     </Modal>
   );
