@@ -301,19 +301,20 @@ export const SCALEPODS_HR_TOOL = {
     {
       name: "Free Tier",
       price: "$0 / month",
-      highlights: "10 resume screens, 1 active campaign, basic applicant tracking.",
+      highlights:
+        "15 resume screens, 1 active campaign, 1 AI interview credit, basic applicant tracking.",
     },
     {
       name: "Basic Plan",
       price: "$149 / month",
       highlights:
-        "250 resume screens/mo, 50 AI interviews, WhatsApp updates, AI voice phone screening, up to 2 interview rounds.",
+        "500 resume screens/mo, 10 AI interviews, 100 AI voice screening calls, WhatsApp updates, up to 3 interview rounds.",
     },
     {
       name: "Growth Plan",
       price: "$299 / month",
       highlights:
-        "1,000 resume screens/mo, 200 AI interviews, assignment rounds, Google Calendar sync, up to 4 interview rounds.",
+        "Unlimited resume screens, 100 AI interviews, 300 AI voice screening calls, assignment rounds, Google Calendar sync, up to 6 interview rounds.",
     },
     {
       name: "Enterprise Plan",
@@ -673,7 +674,7 @@ export function getScalePodsAnswer(userInput: string): AgentResponse {
         "**Hello and welcome to ScalePods!**\n\n" +
         "I'm here to help you navigate our **Talent Intelligence Platform** and candidate automation workflows.\n\n" +
         "**How can I assist your team today?**\n" +
-        "- **Try Free**: 10 resume screens & 1 campaign on our Free Tier (no credit card required)\n" +
+        "- **Try Free**: 15 resume screens & 1 campaign on our Free Tier (no credit card required)\n" +
         "- **Resume Scoring**: Automated 0–100% JD alignment parsing\n" +
         "- **AI Voice Screening**: Autonomous pre-screening phone calls\n" +
         "- **Subscription Plans**: Transparent rates ($0, $149/mo, $299/mo, Enterprise)\n" +
@@ -781,7 +782,7 @@ export function getScalePodsAnswer(userInput: string): AgentResponse {
       reply:
         "### Get Started with ScalePods in Seconds\n\n" +
         "Accessing the platform is fast, seamless, and free:\n\n" +
-        "- **New User?** [Sign up for a Free Account](/auth?mode=signup) to launch your first hiring campaign and screen up to 10 resumes with zero upfront cost.\n" +
+        "- **New User?** [Sign up for a Free Account](/auth?mode=signup) to launch your first hiring campaign and screen up to 15 resumes with zero upfront cost.\n" +
         "- **Already Have an Account?** [Sign in to your Dashboard](/auth?mode=signin) to manage active campaigns, review voice screening recordings, and schedule candidate rounds.\n\n" +
         "Need dedicated team onboarding or enterprise RBAC? You can also message our team directly on [WhatsApp (+91 98672 71848)](https://wa.me/919867271848).",
       suggestions: [
@@ -809,11 +810,11 @@ export function getScalePodsAnswer(userInput: string): AgentResponse {
       reply:
         "### Transparent & Flexible Subscription Plans\n\n" +
         "1. **Free Tier ($0/month)**\n" +
-        "   - 10 resume screens/month, 1 active campaign, standard candidate tracking.\n\n" +
+        "   - 15 resume screens/month, 1 active campaign, 1 AI interview credit, standard candidate tracking.\n\n" +
         "2. **Basic Plan ($149/month)**\n" +
-        "   - 250 resume screens, 50 AI interviews, 20 AI voice screening calls, WhatsApp notifications, up to 4 interview stages.\n\n" +
+        "   - 500 resume screens, 10 AI interviews, 100 AI voice screening calls, WhatsApp notifications, up to 3 interview stages.\n\n" +
         "3. **Growth Plan ($349/month)**\n" +
-        "   - Unlimited resume screens, 200 AI interviews, 100 AI voice screening calls, take-home assignments, Google Calendar sync, up to 6 interview stages, metered overage.\n\n" +
+        "   - Unlimited resume screens, 100 AI interviews, 300 AI voice screening calls, take-home assignments, Google Calendar sync, up to 6 interview stages, metered overage.\n\n" +
         "4. **Enterprise Plan ($1,099/month or custom)**\n" +
         "   - Unlimited resume screens, 6+ custom stages, dedicated RBAC workspaces, custom scoring rubrics, priority 24/7 SLA.\n\n" +
         "*Payments are processed securely with enterprise-grade encryption and instant invoice generation.*",

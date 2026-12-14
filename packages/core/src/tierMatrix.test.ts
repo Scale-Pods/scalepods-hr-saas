@@ -47,11 +47,17 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
     const limits = TIER_LIMITS[tier];
     const plan = PLANS[tier];
 
-    it("enforces campaign and stage caps", () => {
+    it("enforces campaign, stage, resume, and credit caps", () => {
       expect(limits.activeCampaigns).toBe(1);
       expect(limits.maxRounds).toBe(2);
+      expect(limits.resumesScreened).toBe(15);
+      expect(limits.scheduledRound).toBe(2);
+      expect(limits.aiInterview).toBe(1);
       expect(plan.activeCampaigns).toBe(1);
       expect(plan.roundsPerCampaign).toBe(2);
+      expect(plan.resumesPerMonth).toBe(15);
+      expect(plan.scheduledRoundsPerMonth).toBe(2);
+      expect(plan.aiInterviewCreditsIncluded).toBe(1);
     });
 
     it("enforces hard_stop overage behavior", () => {
@@ -98,11 +104,17 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
     const limits = TIER_LIMITS[tier];
     const plan = PLANS[tier];
 
-    it("allows up to 3 active campaigns and 4 rounds", () => {
-      expect(limits.activeCampaigns).toBe(3);
-      expect(limits.maxRounds).toBe(4);
-      expect(plan.activeCampaigns).toBe(3);
-      expect(plan.roundsPerCampaign).toBe(4);
+    it("allows up to 5 active campaigns and 3 rounds", () => {
+      expect(limits.activeCampaigns).toBe(5);
+      expect(limits.maxRounds).toBe(3);
+      expect(limits.resumesScreened).toBe(500);
+      expect(limits.scheduledRound).toBe(100);
+      expect(limits.aiInterview).toBe(10);
+      expect(plan.activeCampaigns).toBe(5);
+      expect(plan.roundsPerCampaign).toBe(3);
+      expect(plan.resumesPerMonth).toBe(500);
+      expect(plan.scheduledRoundsPerMonth).toBe(100);
+      expect(plan.aiInterviewCreditsIncluded).toBe(10);
     });
 
     it("enforces hard_stop overage behavior", () => {
@@ -110,11 +122,11 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
       expect(overageAllowed(tier)).toBe(false);
     });
 
-    it("unlocks ai_voice_call (20 credits) but blocks assignment", () => {
+    it("unlocks ai_voice_call (100 credits) but blocks assignment", () => {
       expect(roundTypeAllowed(tier, "ai_voice_call")).toBe(true);
       expect(roundTypeAllowed(tier, "assignment")).toBe(false);
-      expect(limits.aiVoiceScreening).toBe(20);
-      expect(plan.aiVoiceScreeningCreditsIncluded).toBe(20);
+      expect(limits.aiVoiceScreening).toBe(100);
+      expect(plan.aiVoiceScreeningCreditsIncluded).toBe(100);
     });
 
     it("unlocks WhatsApp channel in cadence on Basic+", () => {
@@ -129,9 +141,9 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
       expect(shortlist?.channels).toContain("whatsapp");
     });
 
-    it("enforces 30-day retention window", () => {
-      expect(limits.retentionDays).toBe(30);
-      expect(plan.mediaRetentionDays).toBe(30);
+    it("enforces 90-day retention window", () => {
+      expect(limits.retentionDays).toBe(90);
+      expect(plan.mediaRetentionDays).toBe(90);
     });
 
     it("allows 5 offer letters per month", () => {
@@ -160,8 +172,12 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
         expect(roundTypeAllowed(tier, rt)).toBe(true);
       }
       expect(limits.assignment).toBe(true);
-      expect(limits.aiVoiceScreening).toBe(100);
-      expect(plan.aiVoiceScreeningCreditsIncluded).toBe(100);
+      expect(limits.aiVoiceScreening).toBe(300);
+      expect(limits.aiInterview).toBe(100);
+      expect(limits.scheduledRound).toBe(250);
+      expect(plan.aiVoiceScreeningCreditsIncluded).toBe(300);
+      expect(plan.aiInterviewCreditsIncluded).toBe(100);
+      expect(plan.scheduledRoundsPerMonth).toBe(250);
     });
 
     it("unlocks unlimited resume screening", () => {
@@ -170,14 +186,15 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
       expect(limitLabel(limits.resumesScreened)).toBe("Unlimited");
     });
 
-    it("enforces 90-day retention window and custom identity", () => {
-      expect(limits.retentionDays).toBe(90);
+    it("enforces 365-day retention window and custom identity", () => {
+      expect(limits.retentionDays).toBe(365);
+      expect(plan.mediaRetentionDays).toBe(365);
       expect(limits.customIdentity).toBe(true);
     });
 
-    it("allows 50 offer letters per month", () => {
-      expect(limits.offersPerMonth).toBe(50);
-      expect(plan.offerLettersPerMonth).toBe(50);
+    it("allows unlimited offer letters per month", () => {
+      expect(limits.offersPerMonth).toBeNull();
+      expect(plan.offerLettersPerMonth).toBeNull();
     });
   });
 
@@ -211,13 +228,13 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
 
   describe("Credit Grant Calculations across Tiers", () => {
     it("correctly calculates effective granted credits with rollover and top-up", () => {
-      // Basic plan: 50 AI interview credits included + 5 rolled over + 20 purchased = 75
+      // Basic plan: 10 AI interview credits included + 5 rolled over + 20 purchased = 35
       const basicEffective = effectiveGranted(PLANS.basic, "ai_interview", {
         used: 10,
         rolled_over: 5,
         purchased: 20,
       });
-      expect(basicEffective).toBe(75);
+      expect(basicEffective).toBe(35);
 
       // Free plan: 0 voice screening credits + 0 rolled over = 0
       const freeVoice = effectiveGranted(PLANS.free, "ai_voice_screening", undefined);

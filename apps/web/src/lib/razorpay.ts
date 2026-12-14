@@ -16,14 +16,14 @@ export const PLAN_CONFIGS: Record<SubscriptionTier, PlanConfig> = {
     testAmountPaise: 100, // ₹1
     prodAmountCents: 14900, // $149
     description:
-      "ScalePods Basic Subscription - 250 resume screens, 50 AI interviews, WhatsApp notifications",
+      "ScalePods Basic Subscription - 500 resume screens, 10 AI interviews, 100 AI voice calls, WhatsApp notifications",
   },
   growth: {
     name: "ScalePods Growth Plan",
     testAmountPaise: 200, // ₹2
     prodAmountCents: 34900, // $349
     description:
-      "ScalePods Growth Subscription - Unlimited screens, 200 AI interviews, metered usage, custom identity",
+      "ScalePods Growth Subscription - Unlimited screens, 100 AI interviews, 300 AI voice calls, metered usage, custom identity",
   },
   enterprise: {
     name: "ScalePods Enterprise Plan",

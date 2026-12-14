@@ -805,7 +805,7 @@ export default function HomePage() {
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>50</strong> Resumes Screened / mo
+                      <strong>15</strong> Resumes Screened / mo
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
@@ -823,7 +823,7 @@ export default function HomePage() {
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>10</strong> AI Video Interviews
+                      <strong>1</strong> AI Video Interview
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
@@ -873,31 +873,31 @@ export default function HomePage() {
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>250</strong> Resumes Screened / mo
+                      <strong>500</strong> Resumes Screened / mo
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>3</strong> Active Campaigns
+                      <strong>5</strong> Active Campaigns
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>4</strong> Rounds per Campaign
+                      <strong>3</strong> Rounds per Campaign
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>50</strong> AI Interviews (Rollover)
+                      <strong>10</strong> AI Interviews (Rollover)
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>20</strong> AI Voice Screenings
+                      <strong>100</strong> AI Voice Screenings
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
@@ -967,13 +967,13 @@ export default function HomePage() {
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>200</strong> AI Interviews (Rollover)
+                      <strong>100</strong> AI Interviews (Rollover)
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>100</strong> AI Voice Screenings
+                      <strong>300</strong> AI Voice Screenings
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
@@ -982,7 +982,7 @@ export default function HomePage() {
                   </div>
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
-                    <span>50 Offer Letters / mo</span>
+                    <span>Unlimited Offer Letters</span>
                   </div>
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
