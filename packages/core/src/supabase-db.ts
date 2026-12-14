@@ -299,25 +299,6 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["assignments"]["Insert"]>;
         Relationships: [];
       };
-      company_signwell_templates: {
-        Row: {
-          id: string;
-          account_id: string;
-          signwell_template_id: string;
-          name: string;
-          active: boolean;
-          created_at: string;
-        };
-        Insert: {
-          id?: string;
-          account_id: string;
-          signwell_template_id: string;
-          name: string;
-          active?: boolean;
-        };
-        Update: Partial<Database["public"]["Tables"]["company_signwell_templates"]["Insert"]>;
-        Relationships: [];
-      };
       offers: {
         Row: {
           id: string;
@@ -328,7 +309,6 @@ export type Database = {
           field_values: Json;
           candidate_email: string;
           company_signer_email: string;
-          signwell_document_id: string | null;
           status: "awaiting_company_signature" | "sent_to_candidate" | "void";
           sent_to_candidate_at: string | null;
           voided_at: string | null;
@@ -343,7 +323,6 @@ export type Database = {
           field_values?: Json;
           candidate_email: string;
           company_signer_email: string;
-          signwell_document_id?: string | null;
           status?: string;
           sent_to_candidate_at?: string | null;
           voided_at?: string | null;
@@ -358,7 +337,6 @@ export type Database = {
           campaign_id: string;
           application_id: string | null;
           offer_id: string | null;
-          signwell_document_id: string;
           counted_at: string;
         };
         Insert: {
@@ -367,31 +345,9 @@ export type Database = {
           campaign_id: string;
           application_id?: string | null;
           offer_id?: string | null;
-          signwell_document_id: string;
           counted_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["offer_capacity_events"]["Insert"]>;
-        Relationships: [];
-      };
-      signwell_cancellation_queue: {
-        Row: {
-          id: string;
-          account_id: string;
-          campaign_id: string;
-          signwell_document_id: string;
-          status: "queued" | "cancelled" | "not_cancellable" | "failed";
-          created_at: string;
-          completed_at: string | null;
-        };
-        Insert: {
-          id?: string;
-          account_id: string;
-          campaign_id: string;
-          signwell_document_id: string;
-          status?: string;
-          completed_at?: string | null;
-        };
-        Update: Partial<Database["public"]["Tables"]["signwell_cancellation_queue"]["Insert"]>;
         Relationships: [];
       };
       interviewer_calendar_connections: {

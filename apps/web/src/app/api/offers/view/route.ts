@@ -53,8 +53,6 @@ export async function GET(req: NextRequest) {
       pdf_base64?: string;
       created_at?: string;
       status?: string;
-      signwell_document_id?: string;
-      signwell_signing_url?: string;
       rendered_text?: string | null;
       rendered_html?: string | null;
       [key: string]: unknown;

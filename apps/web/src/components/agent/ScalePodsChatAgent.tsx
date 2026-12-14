@@ -321,7 +321,7 @@ export function ScalePodsChatAgent({ position = "right" }: ScalePodsChatAgentPro
           isRight ? "right-5 sm:right-7 items-end" : "left-5 sm:left-7 items-start"
         } bottom-5 sm:bottom-7 z-[9999] flex flex-col select-none`}
       >
-        {/* ── 1. Greeting Callout Card (Intercom/Signwell Style as in Screenshot) ── */}
+        {/* ── 1. Greeting Callout Card ── */}
         {!isOpen && showGreetingCard && (
           <div className="relative mb-2.5 animate-in fade-in slide-in-from-bottom-2 duration-200">
             <button

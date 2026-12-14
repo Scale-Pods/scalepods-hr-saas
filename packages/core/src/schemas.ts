@@ -559,7 +559,7 @@ export type UpdateApplicationContactPayload = z.infer<typeof updateApplicationCo
 export const offerRequestSchema = z.object({
   campaign_id: z.string().uuid(),
   application_id: z.string().uuid(),
-  // Omitted selects the workspace's first active company SignWell template.
+  // Omitted selects the workspace's default offer template.
   template_id: z.string().uuid().optional(),
   offer_template_id: z.string().uuid().optional(),
   send_as_is: z.boolean().optional(),
