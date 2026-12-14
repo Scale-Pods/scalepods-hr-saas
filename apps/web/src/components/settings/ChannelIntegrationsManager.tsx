@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { VoiceSetupGuideButton } from "@/components/voice/guide/voice-guide";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
 import { useGuideStep } from "@/lib/voice/setup/bus";
-import { extractTemplateVariableCount, WHATSAPP_TEMPLATE_STAGES } from "@/lib/whatsapp-templates";
+import { extractTemplateVariableCount } from "@/lib/whatsapp-templates";
 
 declare global {
   interface Window {
@@ -58,7 +58,6 @@ export function ChannelIntegrationsManager({
   const [showTemplateList, setShowTemplateList] = useState(false);
   const [showCreateTemplate, setShowCreateTemplate] = useState(false);
   const [creatingTemplate, setCreatingTemplate] = useState(false);
-  const [savingStageMap, setSavingStageMap] = useState<string | null>(null);
   const [customName, setCustomName] = useState("");
   const [customCategory, setCustomCategory] = useState<"UTILITY" | "MARKETING">("UTILITY");
   const [customLanguage, setCustomLanguage] = useState("en");
@@ -71,7 +70,6 @@ export function ChannelIntegrationsManager({
     "Acme Corp",
     "https://scalepods.tech/book/123",
   ]);
-  const [customStage, setCustomStage] = useState("");
   const [showVoiceSetup, setShowVoiceSetup] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<{
     connected: boolean;
@@ -447,7 +445,6 @@ export function ChannelIntegrationsManager({
           templates_synced_at: data.synced_at,
           templates_summary: data.summary,
           templates: data.templates,
-          stage_templates: data.stage_templates || prev.whatsapp.stage_templates,
         },
       }));
     } catch (err) {
@@ -476,7 +473,6 @@ export function ChannelIntegrationsManager({
           language: customLanguage.trim() || "en",
           bodyText: customBody,
           exampleValues: customExamples.slice(0, varCount),
-          stage: customStage || undefined,
         }),
       });
 
@@ -487,7 +483,6 @@ export function ChannelIntegrationsManager({
 
       toast.success(`Template "${data.template?.name}" submitted to Meta for approval!`);
       setCustomName("");
-      setCustomStage("");
       setShowCreateTemplate(false);
       setShowTemplateList(true);
       setIntegrations((prev) => ({
@@ -497,48 +492,12 @@ export function ChannelIntegrationsManager({
           templates_synced_at: data.synced_at,
           templates_summary: data.summary,
           templates: data.templates,
-          stage_templates: data.stage_templates || prev.whatsapp.stage_templates,
         },
       }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to submit custom template.");
     } finally {
       setCreatingTemplate(false);
-    }
-  };
-
-  const handleMapStageTemplate = async (stage: string, templateName: string) => {
-    setSavingStageMap(stage);
-    try {
-      const res = await fetch("/api/integrations/whatsapp/templates", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
-        body: JSON.stringify({
-          action: "map_stage",
-          stage,
-          template_name: templateName,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to update stage template.");
-      }
-
-      setIntegrations((prev) => ({
-        ...prev,
-        whatsapp: {
-          ...prev.whatsapp,
-          stage_templates: data.stage_templates || {},
-        },
-      }));
-      toast.success("Stage template mapping updated.");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to update stage template.");
-    } finally {
-      setSavingStageMap(null);
     }
   };
 
@@ -915,142 +874,73 @@ export function ChannelIntegrationsManager({
                   </div>
                 )}
 
-                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pt-1">
-                  <div className="sm:w-64">
-                    <label
-                      htmlFor="wa-custom-stage"
-                      className="block text-[11px] text-muted-foreground mb-1"
-                    >
-                      Assign to Stage (Optional)
-                    </label>
-                    <select
-                      id="wa-custom-stage"
-                      value={customStage}
-                      onChange={(e) => setCustomStage(e.target.value)}
-                      className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-                    >
-                      <option value="">Don&apos;t assign to a stage yet</option>
-                      {WHATSAPP_TEMPLATE_STAGES.map((s) => (
-                        <option key={s.stage} value={s.stage}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 text-xs"
-                      onClick={() => setShowCreateTemplate(false)}
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="submit"
-                      size="sm"
-                      className="h-8 text-xs gap-1.5"
-                      disabled={creatingTemplate}
-                    >
-                      {creatingTemplate && <Loader2 className="h-3 w-3 animate-spin" />}
-                      <span>Submit for Approval</span>
-                    </Button>
-                  </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs"
+                    onClick={() => setShowCreateTemplate(false)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    className="h-8 text-xs gap-1.5"
+                    disabled={creatingTemplate}
+                  >
+                    {creatingTemplate && <Loader2 className="h-3 w-3 animate-spin" />}
+                    <span>Submit for Approval</span>
+                  </Button>
                 </div>
               </form>
             )}
 
             {showTemplateList && integrations.whatsapp.templates && (
-              <div className="space-y-3 pt-1">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  {integrations.whatsapp.templates.map((tmpl) => (
-                    <div
-                      key={tmpl.name}
-                      className="rounded-md border border-border/50 bg-background/50 px-2.5 py-1.5 text-xs space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-mono text-[11px] text-foreground truncate">
-                            {tmpl.name}
-                          </span>
-                          {tmpl.is_custom && (
-                            <Badge
-                              variant="outline"
-                              className="text-[9px] px-1 py-0 border-indigo-500/30 text-indigo-400 shrink-0"
-                            >
-                              Custom
-                            </Badge>
-                          )}
-                        </div>
-                        <Badge
-                          variant="outline"
-                          className={
-                            tmpl.status === "APPROVED"
-                              ? "border-emerald-500/30 text-emerald-500 text-[10px] shrink-0"
-                              : tmpl.status === "PENDING"
-                                ? "border-amber-500/30 text-amber-500 text-[10px] shrink-0"
-                                : tmpl.status === "REJECTED" || tmpl.status === "ERROR"
-                                  ? "border-rose-500/30 text-rose-500 text-[10px] shrink-0"
-                                  : "border-border text-muted-foreground text-[10px] shrink-0"
-                          }
-                        >
-                          {tmpl.status}
-                        </Badge>
-                      </div>
-                      {(tmpl.status === "ERROR" || tmpl.status === "REJECTED") &&
-                        (tmpl.error || tmpl.rejected_reason) && (
-                          <p className="text-[10px] text-rose-400 break-words leading-snug">
-                            {tmpl.rejected_reason || tmpl.error}
-                          </p>
-                        )}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="rounded-lg border border-border/50 bg-background/40 p-2.5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-medium text-foreground">
-                      Stage Template Overrides
-                    </span>
-                    <span className="text-[10px] text-muted-foreground">
-                      Optionally route automated stages to an approved custom template
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {WHATSAPP_TEMPLATE_STAGES.map((stageOpt) => {
-                      const currentOverride =
-                        integrations.whatsapp.stage_templates?.[stageOpt.stage] || "";
-                      const approvedTemplates = (integrations.whatsapp.templates || []).filter(
-                        (t) => t.status === "APPROVED" || t.name === currentOverride,
-                      );
-                      return (
-                        <div
-                          key={stageOpt.stage}
-                          className="flex items-center justify-between gap-2 text-xs"
-                        >
-                          <span className="text-[11px] text-muted-foreground truncate">
-                            {stageOpt.label}
-                          </span>
-                          <select
-                            value={currentOverride}
-                            disabled={savingStageMap === stageOpt.stage}
-                            onChange={(e) => handleMapStageTemplate(stageOpt.stage, e.target.value)}
-                            className="h-7 max-w-[190px] rounded border border-border bg-background px-1.5 text-[11px] font-mono text-foreground"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                {integrations.whatsapp.templates.map((tmpl) => (
+                  <div
+                    key={tmpl.name}
+                    className="rounded-md border border-border/50 bg-background/50 px-2.5 py-1.5 text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-mono text-[11px] text-foreground truncate">
+                          {tmpl.name}
+                        </span>
+                        {tmpl.is_custom && (
+                          <Badge
+                            variant="outline"
+                            className="text-[9px] px-1 py-0 border-indigo-500/30 text-indigo-400 shrink-0"
                           >
-                            <option value="">Default ({stageOpt.defaultTemplate})</option>
-                            {approvedTemplates.map((t) => (
-                              <option key={t.name} value={t.name}>
-                                {t.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      );
-                    })}
+                            Custom
+                          </Badge>
+                        )}
+                      </div>
+                      <Badge
+                        variant="outline"
+                        className={
+                          tmpl.status === "APPROVED"
+                            ? "border-emerald-500/30 text-emerald-500 text-[10px] shrink-0"
+                            : tmpl.status === "PENDING"
+                              ? "border-amber-500/30 text-amber-500 text-[10px] shrink-0"
+                              : tmpl.status === "REJECTED" || tmpl.status === "ERROR"
+                                ? "border-rose-500/30 text-rose-500 text-[10px] shrink-0"
+                                : "border-border text-muted-foreground text-[10px] shrink-0"
+                        }
+                      >
+                        {tmpl.status}
+                      </Badge>
+                    </div>
+                    {(tmpl.status === "ERROR" || tmpl.status === "REJECTED") &&
+                      (tmpl.error || tmpl.rejected_reason) && (
+                        <p className="text-[10px] text-rose-400 break-words leading-snug">
+                          {tmpl.rejected_reason || tmpl.error}
+                        </p>
+                      )}
                   </div>
-                </div>
+                ))}
               </div>
             )}
           </div>

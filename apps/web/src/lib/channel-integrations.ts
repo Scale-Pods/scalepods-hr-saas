@@ -18,7 +18,6 @@ export interface ChannelSenderInfo {
   phone_number_id?: string;
   waba_id?: string;
   access_token?: string;
-  template_name?: string;
   fallback_reason?: string;
   error?: string;
 }
@@ -41,7 +40,6 @@ export interface AccountChannelIntegrationsSummary {
     templates_synced_at?: string;
     templates_summary?: WhatsAppTemplatesSummary;
     templates?: WhatsAppTemplateStatusRecord[];
-    stage_templates?: Record<string, string>;
   };
   fallbacks: {
     email: string;
@@ -144,7 +142,6 @@ export async function resolveAccountEmailSender(
 export async function resolveAccountWhatsAppSender(
   accountId: string,
   templateName?: string,
-  stage?: string,
 ): Promise<ChannelSenderInfo> {
   const admin = getAdminClient();
 
@@ -159,14 +156,11 @@ export async function resolveAccountWhatsAppSender(
   if (row?.phone_number_id) {
     const metadata = (row.metadata || {}) as {
       templates?: Record<string, WhatsAppTemplateStatusRecord>;
-      stage_templates?: Record<string, string>;
     };
     const syncedTemplates = metadata.templates;
-    const stageOverride = stage ? metadata.stage_templates?.[stage] : undefined;
-    const effectiveTemplate = stageOverride || templateName;
 
-    if (effectiveTemplate && syncedTemplates && Object.keys(syncedTemplates).length > 0) {
-      const tmplRecord = syncedTemplates[effectiveTemplate];
+    if (templateName && syncedTemplates && Object.keys(syncedTemplates).length > 0) {
+      const tmplRecord = syncedTemplates[templateName];
       if (tmplRecord?.status !== "APPROVED") {
         return {
           channel: "whatsapp",
@@ -187,7 +181,6 @@ export async function resolveAccountWhatsAppSender(
       phone_number_id: row.phone_number_id,
       waba_id: row.waba_id || undefined,
       access_token: row.access_token || process.env.META_SYSTEM_USER_TOKEN || undefined,
-      template_name: stageOverride || undefined,
     };
   }
 
@@ -218,7 +211,6 @@ export async function getAccountIntegrationsSummary(
   const waMeta = (waRow?.metadata || {}) as {
     templates?: Record<string, WhatsAppTemplateStatusRecord>;
     templates_synced_at?: string;
-    stage_templates?: Record<string, string>;
   };
   const waTemplatesMap = waMeta.templates;
   const defaultNames = new Set(SCALEPODS_WHATSAPP_TEMPLATES.map((d) => d.name));
@@ -262,7 +254,6 @@ export async function getAccountIntegrationsSummary(
         ? summarizeWhatsAppTemplates(waTemplatesMap)
         : undefined,
       templates: waTemplatesList,
-      stage_templates: waMeta.stage_templates || {},
     },
     fallbacks: {
       email: PLATFORM_FALLBACK_EMAIL,
