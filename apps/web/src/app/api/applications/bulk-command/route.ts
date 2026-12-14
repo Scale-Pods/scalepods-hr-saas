@@ -307,16 +307,99 @@ export async function POST(req: NextRequest) {
           }
 
           if (!n8nDispatched) {
-            await adminSupabase.from("round_instances").upsert(
+            const { data: destRoundCfg } = await adminSupabase
+              .from("campaign_rounds")
+              .select("round_type, assignment_deadline_hours, brief_text")
+              .eq("campaign_id", app.campaign_id)
+              .eq("round_number", destRoundNum)
+              .maybeSingle();
+
+            const roundType = destRoundCfg?.round_type ?? "human_interview";
+            const deadlineAt =
+              roundType === "assignment"
+                ? new Date(
+                    Date.now() + (destRoundCfg?.assignment_deadline_hours ?? 48) * 3600_000,
+                  ).toISOString()
+                : null;
+
+            const { data: existingDestRi } = await adminSupabase
+              .from("round_instances")
+              .select("id")
+              .eq("application_id", app.id)
+              .eq("round_number", destRoundNum)
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+
+            let destRoundInstanceId = existingDestRi?.id ?? null;
+            if (destRoundInstanceId) {
+              const { error: riUpdateErr } = await adminSupabase
+                .from("round_instances")
+                .update({
+                  account_id: app.account_id,
+                  round_type: roundType,
+                  status: "pending",
+                  deadline_at: deadlineAt,
+                })
+                .eq("id", destRoundInstanceId);
+              if (riUpdateErr) throw new Error(riUpdateErr.message);
+            } else {
+              const { data: insertedRi, error: riInsertErr } = await adminSupabase
+                .from("round_instances")
+                .insert({
+                  account_id: app.account_id,
+                  application_id: app.id,
+                  campaign_id: app.campaign_id,
+                  candidate_id: app.candidate_id,
+                  round_number: destRoundNum,
+                  round_type: roundType,
+                  status: "pending",
+                  deadline_at: deadlineAt,
+                })
+                .select("id")
+                .single();
+              if (riInsertErr || !insertedRi?.id) {
+                throw new Error(riInsertErr?.message || "Failed to create destination round.");
+              }
+              destRoundInstanceId = insertedRi.id;
+            }
+
+            if (roundType === "assignment" && destRoundInstanceId) {
+              const { data: existingAssign } = await adminSupabase
+                .from("assignments")
+                .select("id")
+                .eq("round_instance_id", destRoundInstanceId)
+                .maybeSingle();
+              if (!existingAssign?.id) {
+                await adminSupabase.from("assignments").insert({
+                  account_id: app.account_id,
+                  application_id: app.id,
+                  round_instance_id: destRoundInstanceId,
+                  brief_text: destRoundCfg?.brief_text ?? null,
+                  deadline_at: deadlineAt,
+                });
+              }
+            }
+
+            const eventType =
+              roundType === "ai_voice_call" ? "voice_call_ready" : "round_invitation";
+            const idempotencyKey = `application:${app.id}:round:${destRoundNum}:${eventType}`;
+            const { error: outboxErr } = await adminSupabase.from("workflow_outbox").upsert(
               {
+                account_id: app.account_id,
                 application_id: app.id,
-                campaign_id: app.campaign_id,
-                candidate_id: app.candidate_id,
-                round_number: destRoundNum,
-                status: "pending",
+                round_instance_id: destRoundInstanceId,
+                event_type: eventType,
+                idempotency_key: idempotencyKey,
+                payload: {
+                  campaign_id: app.campaign_id,
+                  round_number: destRoundNum,
+                  round_type: roundType,
+                },
               },
-              { onConflict: "application_id,round_number" },
+              { onConflict: "idempotency_key", ignoreDuplicates: true },
             );
+            if (outboxErr) throw new Error(outboxErr.message);
           }
         }
 
