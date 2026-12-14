@@ -316,24 +316,53 @@ async function fetchMetaTemplatesForWaba(
   graphVersion: string,
 ): Promise<Map<string, MetaTemplateApiItem>> {
   const map = new Map<string, MetaTemplateApiItem>();
-  const url = `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,status,language,category,rejected_reason,components&limit=200`;
-  const res = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    cache: "no-store",
-  });
+  let nextUrl: string | undefined =
+    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,status,language,category,rejected_reason,components&limit=200`;
 
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    throw new Error(`Meta message_templates GET failed (${res.status}): ${errText}`);
-  }
+  for (let page = 0; page < 10 && nextUrl; page += 1) {
+    const res = await fetch(nextUrl, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+    });
 
-  const json = (await res.json()) as { data?: MetaTemplateApiItem[] };
-  for (const item of json.data || []) {
-    if (item.name) {
-      map.set(item.name, item);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Meta message_templates GET failed (${res.status}): ${errText}`);
     }
+
+    const json = (await res.json()) as {
+      data?: MetaTemplateApiItem[];
+      paging?: { next?: string };
+    };
+    for (const item of json.data || []) {
+      if (item.name) {
+        map.set(item.name, item);
+      }
+    }
+    nextUrl = json.paging?.next;
   }
+
   return map;
+}
+
+async function fetchSingleMetaTemplateByName(
+  wabaId: string,
+  templateName: string,
+  accessToken: string,
+  graphVersion: string,
+): Promise<MetaTemplateApiItem | null> {
+  try {
+    const url = `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates?name=${encodeURIComponent(templateName)}&fields=id,name,status,language,category,rejected_reason`;
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { data?: MetaTemplateApiItem[] };
+    return json.data?.find((item) => item.name === templateName) || json.data?.[0] || null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -527,6 +556,25 @@ export async function provisionWhatsAppTemplates({
         };
       } else {
         const errBody = await createRes.text().catch(() => "");
+        if (errBody.includes("2388024") || errBody.includes("already exists")) {
+          const existingItem = await fetchSingleMetaTemplateByName(
+            wabaId,
+            def.name,
+            accessToken,
+            graphVersion,
+          );
+          templates[def.name] = {
+            name: def.name,
+            language: existingItem?.language || def.language,
+            status: existingItem ? normalizeStatus(existingItem.status) : "PENDING",
+            category: existingItem?.category || def.category,
+            meta_id: existingItem?.id,
+            rejected_reason: existingItem?.rejected_reason,
+            is_custom: false,
+            updated_at: now,
+          };
+          continue;
+        }
         templates[def.name] = {
           name: def.name,
           language: def.language,
