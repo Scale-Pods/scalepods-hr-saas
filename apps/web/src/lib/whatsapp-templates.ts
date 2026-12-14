@@ -48,7 +48,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, you have been shortlisted for the {{2}} role at {{3}}. Please select your preferred interview slot here: {{4}}",
+      "Hi {{1}}, you have been shortlisted for the {{2}} role at {{3}}. Please select your preferred interview slot here: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -61,7 +61,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, friendly reminder to schedule your {{2}} interview with {{3}}. Pick a time slot here: {{4}}",
+      "Hi {{1}}, friendly reminder to schedule your {{2}} interview with {{3}}. Pick a time slot here: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -74,7 +74,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, interview slots for the {{2}} role at {{3}} are filling up. Please book your slot soon: {{4}}",
+      "Hi {{1}}, interview slots for the {{2}} role at {{3}} are filling up. Please book your slot soon: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -87,7 +87,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, final reminder to schedule your {{2}} interview with {{3}} before the booking window closes: {{4}}",
+      "Hi {{1}}, final reminder to schedule your {{2}} interview with {{3}} before the booking window closes: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -108,7 +108,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, your {{2}} interview with {{3}} is today. Join using your interview link here: {{4}}",
+      "Hi {{1}}, your {{2}} interview with {{3}} is today. Join using your interview link here: {{4}}. Good luck!",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -121,7 +121,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, you have been invited to the practical assignment round for {{2}} at {{3}}. View details and submit here: {{4}}",
+      "Hi {{1}}, you have been invited to the practical assignment round for {{2}} at {{3}}. View details and submit here: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -134,7 +134,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, reminder that your {{2}} assignment for {{3}} is due within 24 hours. Submit your work here: {{4}}",
+      "Hi {{1}}, reminder that your {{2}} assignment for {{3}} is due within 24 hours. Submit your work here: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -147,7 +147,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, you are invited to complete your AI interview for the {{2}} role at {{3}}. Start your session here: {{4}}",
+      "Hi {{1}}, you are invited to complete your AI interview for the {{2}} role at {{3}}. Start your session here: {{4}}. Good luck!",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -160,7 +160,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, reminder to complete your AI interview for {{2}} at {{3}}. Access your session here: {{4}}",
+      "Hi {{1}}, reminder to complete your AI interview for {{2}} at {{3}}. Access your session here: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -173,7 +173,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, your AI interview for the {{2}} role at {{3}} is still pending. Complete it here: {{4}}",
+      "Hi {{1}}, your AI interview for the {{2}} role at {{3}} is still pending. Complete it here: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -186,7 +186,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, final notice to complete your AI interview for {{2}} at {{3}} before the link expires: {{4}}",
+      "Hi {{1}}, final notice to complete your AI interview for {{2}} at {{3}} before the link expires: {{4}}. Thank you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
