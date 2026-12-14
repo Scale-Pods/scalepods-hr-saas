@@ -166,6 +166,9 @@ export function PipelineBoard({
   };
   const [searchQuery, setSearchQuery] = useState("");
 
+  // Single advance confirmation dialog state
+  const [advancingCandidate, setAdvancingCandidate] = useState<ViewCandidate | null>(null);
+
   // Rejection confirmation dialog state
   const [rejectingCandidate, setRejectingCandidate] = useState<ViewCandidate | null>(null);
   const [selectedReason, setSelectedReason] = useState(PREDEFINED_REJECTION_REASONS[0]);
@@ -194,6 +197,7 @@ export function PipelineBoard({
   const [bulkSuppressNotifications, setBulkSuppressNotifications] = useState(true);
   const [bulkThresholdInput, setBulkThresholdInput] = useState("70");
   const [isBulkAdvancing, setIsBulkAdvancing] = useState(false);
+  const [isBulkAdvanceConfirmOpen, setIsBulkAdvanceConfirmOpen] = useState(false);
   const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
 
   const isJobClosed = campaign.status === "closed" || campaign.status === "off";
@@ -383,6 +387,7 @@ export function PipelineBoard({
     setBulkOverrideReason("");
     setBulkSuppressNotifications(true);
     setBulkProgress(null);
+    setIsBulkAdvanceConfirmOpen(false);
     setIsBulkAdvanceOpen(true);
   };
 
@@ -397,6 +402,20 @@ export function PipelineBoard({
     if (opt) {
       setBulkThresholdInput(String(opt.defaultThreshold));
     }
+  };
+
+  const requestBulkAdvanceConfirmation = () => {
+    if (isJobClosed || isBulkAdvancing) return;
+    if (bulkEligibility.eligible.length === 0) return;
+
+    const needsOverride = bulkOverrideCount > 0;
+    const cleanReason = bulkOverrideReason.trim();
+    if (needsOverride && !cleanReason) {
+      showErrorToast("Please enter an override reason for advancing incomplete candidates.");
+      return;
+    }
+
+    setIsBulkAdvanceConfirmOpen(true);
   };
 
   const handleConfirmBulkAdvance = async () => {
@@ -494,7 +513,7 @@ export function PipelineBoard({
   };
 
   // Action handlers
-  const handleAdvance = async (cand: ViewCandidate) => {
+  const requestAdvanceConfirmation = (cand: ViewCandidate) => {
     if (!cand.application_id) {
       showErrorToast("Cannot advance legacy record without application entity.");
       return;
@@ -539,12 +558,20 @@ export function PipelineBoard({
       }
     }
 
+    setAdvancingCandidate(cand);
+  };
+
+  const confirmSingleAdvance = async () => {
+    const cand = advancingCandidate;
+    if (!cand?.application_id) return;
+
     setActionBusyId(cand.application_id);
     try {
       await decideApplication({
         applicationId: cand.application_id,
         action: "advance",
       });
+      setAdvancingCandidate(null);
       showToast(`Advanced ${cand.name || cand.email} to next stage.`);
       onRefresh();
     } catch (err) {
@@ -1256,7 +1283,7 @@ export function PipelineBoard({
                                       <Button
                                         size="sm"
                                         disabled={isBusy || isJobClosed || !docsVerified}
-                                        onClick={() => handleAdvance(cand)}
+                                        onClick={() => requestAdvanceConfirmation(cand)}
                                         className={cn(
                                           "h-6 px-2.5 text-[10px] font-semibold gap-1 shadow-2xs shrink-0 whitespace-nowrap",
                                           docsVerified
@@ -1311,7 +1338,7 @@ export function PipelineBoard({
                                       <Button
                                         size="sm"
                                         disabled={isBusy || isJobClosed || !canAdvance}
-                                        onClick={() => handleAdvance(cand)}
+                                        onClick={() => requestAdvanceConfirmation(cand)}
                                         className={cn(
                                           "h-6 px-2.5 text-[10px] font-semibold gap-1 shrink-0 whitespace-nowrap",
                                           canAdvance
@@ -1531,7 +1558,7 @@ export function PipelineBoard({
                                     <Button
                                       size="sm"
                                       disabled={isBusy || isJobClosed || !docsVerified}
-                                      onClick={() => handleAdvance(cand)}
+                                      onClick={() => requestAdvanceConfirmation(cand)}
                                       className={cn(
                                         "h-7 px-2.5 text-xs font-semibold gap-1",
                                         docsVerified
@@ -1587,7 +1614,7 @@ export function PipelineBoard({
                                   <Button
                                     size="sm"
                                     disabled={isBusy || isJobClosed || !canAdvance}
-                                    onClick={() => handleAdvance(cand)}
+                                    onClick={() => requestAdvanceConfirmation(cand)}
                                     className={cn(
                                       "h-7 px-2.5 text-xs font-semibold gap-1",
                                       canAdvance
@@ -2011,7 +2038,7 @@ export function PipelineBoard({
                 bulkEligibility.eligible.length === 0 ||
                 (bulkOverrideCount > 0 && !bulkOverrideReason.trim())
               }
-              onClick={handleConfirmBulkAdvance}
+              onClick={requestBulkAdvanceConfirmation}
               className="rounded-xl text-xs gap-1.5"
             >
               {isBulkAdvancing ? (
@@ -2032,6 +2059,97 @@ export function PipelineBoard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Single Candidate Advance Confirmation Modal */}
+      <AlertDialog
+        open={!!advancingCandidate}
+        onOpenChange={(open) => {
+          if (!open && actionBusyId !== advancingCandidate?.application_id) {
+            setAdvancingCandidate(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <ArrowRight className="h-5 w-5 text-primary" />
+              Confirm Candidate Advancement
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want{" "}
+              <strong>{advancingCandidate?.name || advancingCandidate?.email}</strong> to advance to
+              the next stage?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={actionBusyId === advancingCandidate?.application_id}>
+              Exit
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={actionBusyId === advancingCandidate?.application_id}
+              onClick={(e) => {
+                e.preventDefault();
+                void confirmSingleAdvance();
+              }}
+              className="gap-1.5"
+            >
+              {actionBusyId === advancingCandidate?.application_id ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Advancing...
+                </>
+              ) : (
+                <>
+                  <ArrowRight className="h-4 w-4" />
+                  Proceed
+                </>
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Bulk Advance Confirmation Modal */}
+      <AlertDialog
+        open={isBulkAdvanceConfirmOpen}
+        onOpenChange={(open) => {
+          if (!isBulkAdvancing) setIsBulkAdvanceConfirmOpen(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <TrendingUp className="h-5 w-5 text-primary" />
+              Confirm Bulk Advancement
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want{" "}
+              <strong>
+                {bulkEligibility.eligible.length} candidate
+                {bulkEligibility.eligible.length === 1 ? "" : "s"}
+              </strong>{" "}
+              to advance{bulkTargetStage === "next" ? " to the next stage" : ""}?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isBulkAdvancing}>Exit</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={isBulkAdvancing}
+              onClick={(e) => {
+                e.preventDefault();
+                setIsBulkAdvanceConfirmOpen(false);
+                void handleConfirmBulkAdvance();
+              }}
+              className="gap-1.5"
+            >
+              <ArrowRight className="h-4 w-4" />
+              Proceed
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Request Verification Documents Modal */}
       {requestDocsCandidate && (
