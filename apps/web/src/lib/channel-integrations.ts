@@ -1,5 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import { getEnv } from "@/env";
+import {
+  SCALEPODS_WHATSAPP_TEMPLATES,
+  summarizeWhatsAppTemplates,
+  type WhatsAppTemplateStatusRecord,
+  type WhatsAppTemplatesSummary,
+} from "@/lib/whatsapp-templates";
 
 export interface ChannelSenderInfo {
   channel: "email" | "whatsapp" | "voice";
@@ -12,6 +18,7 @@ export interface ChannelSenderInfo {
   phone_number_id?: string;
   waba_id?: string;
   access_token?: string;
+  fallback_reason?: string;
   error?: string;
 }
 
@@ -30,6 +37,9 @@ export interface AccountChannelIntegrationsSummary {
     phone_number_id?: string;
     waba_id?: string;
     status?: string;
+    templates_synced_at?: string;
+    templates_summary?: WhatsAppTemplatesSummary;
+    templates?: WhatsAppTemplateStatusRecord[];
   };
   fallbacks: {
     email: string;
@@ -129,7 +139,10 @@ export async function resolveAccountEmailSender(
  * If the recruiter has connected their WhatsApp Business Account via Meta Embedded Signup,
  * returns their Phone Number ID and access token. Otherwise, falls back to ScalePods managed line.
  */
-export async function resolveAccountWhatsAppSender(accountId: string): Promise<ChannelSenderInfo> {
+export async function resolveAccountWhatsAppSender(
+  accountId: string,
+  templateName?: string,
+): Promise<ChannelSenderInfo> {
   const admin = getAdminClient();
 
   const { data: row } = await admin
@@ -141,6 +154,25 @@ export async function resolveAccountWhatsAppSender(accountId: string): Promise<C
     .maybeSingle();
 
   if (row?.phone_number_id) {
+    const metadata = (row.metadata || {}) as {
+      templates?: Record<string, WhatsAppTemplateStatusRecord>;
+    };
+    const syncedTemplates = metadata.templates;
+
+    if (templateName && syncedTemplates && Object.keys(syncedTemplates).length > 0) {
+      const tmplRecord = syncedTemplates[templateName];
+      if (tmplRecord?.status !== "APPROVED") {
+        return {
+          channel: "whatsapp",
+          is_fallback: true,
+          provider: "platform_fallback",
+          fallback_reason: `template_${(tmplRecord?.status || "missing").toLowerCase()}`,
+          phone_number: PLATFORM_FALLBACK_WHATSAPP_NUMBER,
+          phone_number_id: PLATFORM_FALLBACK_WHATSAPP_PHONE_ID,
+        };
+      }
+    }
+
     return {
       channel: "whatsapp",
       is_fallback: false,
@@ -176,6 +208,23 @@ export async function getAccountIntegrationsSummary(
 
   const emailRow = rows?.find((r) => r.channel === "email" && r.status === "active");
   const waRow = rows?.find((r) => r.channel === "whatsapp" && r.status === "active");
+  const waMeta = (waRow?.metadata || {}) as {
+    templates?: Record<string, WhatsAppTemplateStatusRecord>;
+    templates_synced_at?: string;
+  };
+  const waTemplatesMap = waMeta.templates;
+  const waTemplatesList = waRow?.phone_number_id
+    ? SCALEPODS_WHATSAPP_TEMPLATES.map(
+        (def) =>
+          waTemplatesMap?.[def.name] || {
+            name: def.name,
+            language: def.language,
+            status: "MISSING" as const,
+            category: def.category,
+            updated_at: waMeta.templates_synced_at || "",
+          },
+      )
+    : undefined;
 
   return {
     email: {
@@ -192,6 +241,11 @@ export async function getAccountIntegrationsSummary(
       phone_number_id: waRow?.phone_number_id || undefined,
       waba_id: waRow?.waba_id || undefined,
       status: waRow?.status || "not_connected",
+      templates_synced_at: waMeta.templates_synced_at,
+      templates_summary: waRow?.phone_number_id
+        ? summarizeWhatsAppTemplates(waTemplatesMap)
+        : undefined,
+      templates: waTemplatesList,
     },
     fallbacks: {
       email: PLATFORM_FALLBACK_EMAIL,

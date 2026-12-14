@@ -2,6 +2,10 @@ import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
+import type {
+  WhatsAppTemplateStatus,
+  WhatsAppTemplateStatusRecord,
+} from "@/lib/whatsapp-templates";
 
 function verifyMetaSignature(
   rawBody: string,
@@ -85,6 +89,63 @@ export async function POST(req: NextRequest) {
       for (const change of changes) {
         const val = change.value as Record<string, unknown> | undefined;
         if (!val) continue;
+
+        // 0. Process Template Approval Status Updates (message_template_status_update)
+        if (change.field === "message_template_status_update" && entry.id) {
+          const wabaId = String(entry.id);
+          const templateName = String(val.message_template_name || "").trim();
+          const eventStatus = String(val.event || "")
+            .toUpperCase()
+            .trim() as WhatsAppTemplateStatus;
+          const language = String(val.message_template_language || "en").trim();
+          const reason = val.reason ? String(val.reason) : undefined;
+
+          if (templateName && eventStatus) {
+            const { data: rows } = await supabaseAdmin
+              .from("account_channel_integrations")
+              .select("id, metadata")
+              .eq("channel", "whatsapp")
+              .eq("waba_id", wabaId)
+              .eq("status", "active");
+
+            const now = new Date().toISOString();
+            for (const row of rows || []) {
+              const existingMeta = (row.metadata || {}) as Record<string, unknown>;
+              const existingTemplates = (existingMeta.templates || {}) as Record<
+                string,
+                WhatsAppTemplateStatusRecord
+              >;
+              const prev = existingTemplates[templateName];
+              const updatedTemplates: Record<string, WhatsAppTemplateStatusRecord> = {
+                ...existingTemplates,
+                [templateName]: {
+                  name: templateName,
+                  language: prev?.language || language,
+                  status: eventStatus,
+                  category: prev?.category,
+                  meta_id: val.message_template_id
+                    ? String(val.message_template_id)
+                    : prev?.meta_id,
+                  rejected_reason: reason && reason !== "NONE" ? reason : undefined,
+                  updated_at: now,
+                },
+              };
+
+              await supabaseAdmin
+                .from("account_channel_integrations")
+                .update({
+                  metadata: {
+                    ...existingMeta,
+                    templates: updatedTemplates,
+                    templates_synced_at: now,
+                  },
+                  updated_at: now,
+                })
+                .eq("id", row.id);
+            }
+          }
+          continue;
+        }
 
         // 1. Process Status Updates (delivered, read, sent, failed)
         if (Array.isArray(val.statuses)) {

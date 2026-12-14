@@ -2,6 +2,8 @@
 
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   HelpCircle,
   Loader2,
@@ -9,6 +11,7 @@ import {
   MessageSquare,
   Phone,
   Radio,
+  RefreshCw,
   Unlink,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -48,6 +51,9 @@ export function ChannelIntegrationsManager({
   const [disconnectingEmail, setDisconnectingEmail] = useState(false);
   const [connectingWhatsApp, setConnectingWhatsApp] = useState(false);
   const [disconnectingWhatsApp, setDisconnectingWhatsApp] = useState(false);
+  const [syncingTemplates, setSyncingTemplates] = useState(false);
+  const [refreshingTemplates, setRefreshingTemplates] = useState(false);
+  const [showTemplateList, setShowTemplateList] = useState(false);
   const [showVoiceSetup, setShowVoiceSetup] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<{
     connected: boolean;
@@ -194,7 +200,15 @@ export function ChannelIntegrationsManager({
         });
 
         if (res.ok) {
-          toast.success("WhatsApp Business Account connected successfully!");
+          const data = await res.json().catch(() => ({}));
+          const summary = data.templates_summary;
+          if (summary && typeof summary.total === "number") {
+            toast.success(
+              `WhatsApp connected! Templates synced (${summary.approved}/${summary.total} approved, ${summary.pending} pending).`,
+            );
+          } else {
+            toast.success("WhatsApp Business Account connected successfully!");
+          }
           waSessionInfoRef.current = {};
           void loadStatus();
         } else {
@@ -379,6 +393,52 @@ export function ChannelIntegrationsManager({
     }
   };
 
+  const handleWhatsAppTemplateSync = async (method: "GET" | "POST") => {
+    const isProvision = method === "POST";
+    if (isProvision) setSyncingTemplates(true);
+    else setRefreshingTemplates(true);
+
+    try {
+      const res = await fetch("/api/integrations/whatsapp/templates", {
+        method,
+        headers: {
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to sync WhatsApp templates.");
+      }
+
+      if (isProvision) {
+        toast.success(
+          data.created_count > 0
+            ? `Submitted ${data.created_count} template(s) to Meta (${data.summary?.approved ?? 0}/${data.summary?.total ?? 12} approved).`
+            : `Templates up to date (${data.summary?.approved ?? 0}/${data.summary?.total ?? 12} approved).`,
+        );
+      } else {
+        toast.success(
+          `Template statuses refreshed (${data.summary?.approved ?? 0}/${data.summary?.total ?? 12} approved).`,
+        );
+      }
+
+      setIntegrations((prev) => ({
+        ...prev,
+        whatsapp: {
+          ...prev.whatsapp,
+          templates_synced_at: data.synced_at,
+          templates_summary: data.summary,
+          templates: data.templates,
+        },
+      }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to sync WhatsApp templates.");
+    } finally {
+      if (isProvision) setSyncingTemplates(false);
+      else setRefreshingTemplates(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground p-4">
@@ -544,6 +604,119 @@ export function ChannelIntegrationsManager({
             )}
           </div>
         </div>
+
+        {integrations.whatsapp.connected && (
+          <div className="mt-3 pt-3 border-t border-border/50 space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-medium text-foreground">Meta Message Templates:</span>
+                {integrations.whatsapp.templates_summary ? (
+                  <>
+                    <Badge
+                      variant="outline"
+                      className={
+                        integrations.whatsapp.templates_summary.approved ===
+                        integrations.whatsapp.templates_summary.total
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[11px]"
+                          : integrations.whatsapp.templates_summary.rejected > 0
+                            ? "border-rose-500/30 bg-rose-500/10 text-rose-500 text-[11px]"
+                            : "border-amber-500/30 bg-amber-500/10 text-amber-500 text-[11px]"
+                      }
+                    >
+                      {integrations.whatsapp.templates_summary.approved}/
+                      {integrations.whatsapp.templates_summary.total} Approved
+                    </Badge>
+                    {integrations.whatsapp.templates_summary.pending > 0 && (
+                      <span className="text-muted-foreground">
+                        {integrations.whatsapp.templates_summary.pending} pending Meta review
+                      </span>
+                    )}
+                    {integrations.whatsapp.templates_summary.missing > 0 && (
+                      <span className="text-amber-500">
+                        {integrations.whatsapp.templates_summary.missing} missing
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="text-muted-foreground">Not synced yet</span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                  onClick={() => handleWhatsAppTemplateSync("GET")}
+                  disabled={refreshingTemplates || syncingTemplates}
+                >
+                  <RefreshCw className={`h-3 w-3 ${refreshingTemplates ? "animate-spin" : ""}`} />
+                  <span>Refresh</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2.5 text-xs gap-1"
+                  onClick={() => handleWhatsAppTemplateSync("POST")}
+                  disabled={syncingTemplates || refreshingTemplates}
+                >
+                  {syncingTemplates ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-3 w-3 text-emerald-500" />
+                  )}
+                  <span>Sync Templates</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs gap-1 text-muted-foreground"
+                  onClick={() => setShowTemplateList((v) => !v)}
+                >
+                  <span>{showTemplateList ? "Hide" : "Details"}</span>
+                  {showTemplateList ? (
+                    <ChevronUp className="h-3 w-3" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3" />
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            {showTemplateList && integrations.whatsapp.templates && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                {integrations.whatsapp.templates.map((tmpl) => (
+                  <div
+                    key={tmpl.name}
+                    className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-background/50 px-2.5 py-1.5 text-xs"
+                    title={tmpl.rejected_reason || tmpl.error || undefined}
+                  >
+                    <span className="font-mono text-[11px] text-foreground truncate">
+                      {tmpl.name}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className={
+                        tmpl.status === "APPROVED"
+                          ? "border-emerald-500/30 text-emerald-500 text-[10px] shrink-0"
+                          : tmpl.status === "PENDING"
+                            ? "border-amber-500/30 text-amber-500 text-[10px] shrink-0"
+                            : tmpl.status === "REJECTED" || tmpl.status === "ERROR"
+                              ? "border-rose-500/30 text-rose-500 text-[10px] shrink-0"
+                              : "border-border text-muted-foreground text-[10px] shrink-0"
+                      }
+                    >
+                      {tmpl.status}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ── 3. VOICE LINE CHANNEL (Telephony / DialNexa) ── */}

@@ -3,6 +3,11 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getEnv } from "@/env";
 import { supabaseServer } from "@/lib/supabase/server";
+import {
+  provisionWhatsAppTemplates,
+  type WhatsAppTemplateStatusRecord,
+  type WhatsAppTemplatesSummary,
+} from "@/lib/whatsapp-templates";
 
 export const dynamic = "force-dynamic";
 
@@ -167,12 +172,35 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // 5. Auto-provision ScalePods WhatsApp templates on the connected WABA
+  let templatesMap: Record<string, WhatsAppTemplateStatusRecord> | undefined;
+  let templatesSummary: WhatsAppTemplatesSummary | undefined;
+  let templatesSyncedAt: string | undefined;
+
+  if (resolvedWabaId && accessToken) {
+    try {
+      const provisioned = await provisionWhatsAppTemplates({
+        wabaId: resolvedWabaId,
+        accessToken,
+        graphVersion,
+      });
+      templatesMap = provisioned.templates;
+      templatesSummary = provisioned.summary;
+      templatesSyncedAt = provisioned.synced_at;
+    } catch (err) {
+      console.warn(
+        "[api/integrations/whatsapp/embedded-signup] Auto-provision templates warning:",
+        err,
+      );
+    }
+  }
+
   // Fallback defaults if client passes verified number info directly
   if (!displayPhoneNumber && clientPhoneId) {
     displayPhoneNumber = `WABA Phone (${clientPhoneId.slice(-6)})`;
   }
 
-  // 4. Save to account_channel_integrations via admin Supabase client
+  // 6. Save to account_channel_integrations via admin Supabase client
   const env = getEnv();
   const serviceKey =
     env.SUPABASE_SERVICE_ROLE_KEY ||
@@ -194,6 +222,8 @@ export async function POST(req: NextRequest) {
     metadata: {
       verified_name: verifiedBusinessName || null,
       connected_at_timestamp: Date.now(),
+      ...(templatesMap ? { templates: templatesMap } : {}),
+      ...(templatesSyncedAt ? { templates_synced_at: templatesSyncedAt } : {}),
     },
     updated_at: new Date().toISOString(),
   };
@@ -213,5 +243,6 @@ export async function POST(req: NextRequest) {
     phone_number: displayPhoneNumber,
     phone_number_id: resolvedPhoneNumberId,
     waba_id: resolvedWabaId,
+    templates_summary: templatesSummary || null,
   });
 }
