@@ -22,6 +22,34 @@ function verifyMetaSignature(
   return crypto.timingSafeEqual(sigBuf, expBuf);
 }
 
+async function updateOutreachStatus(
+  supabaseAdmin: ReturnType<typeof createClient>,
+  row: { id: string; metadata?: unknown },
+  params: { status: string; wamid: string; errors: unknown[] },
+) {
+  const existingMeta =
+    row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+      ? (row.metadata as Record<string, unknown>)
+      : {};
+
+  const nextMetadata: Record<string, unknown> = {
+    ...existingMeta,
+    whatsapp_status: params.status,
+    whatsapp_status_at: new Date().toISOString(),
+    ...(params.errors.length > 0 ? { whatsapp_errors: params.errors } : {}),
+  };
+
+  const updatePayload: Record<string, unknown> = {
+    delivery_state: params.status,
+    metadata: nextMetadata,
+  };
+  if (params.wamid) {
+    updatePayload.provider_message_id = params.wamid;
+  }
+
+  await supabaseAdmin.from("outreach_log").update(updatePayload).eq("id", row.id);
+}
+
 // GET: Meta WhatsApp Webhook Verification Challenge
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -155,26 +183,33 @@ export async function POST(req: NextRequest) {
               .toLowerCase()
               .trim();
             const recipient = String(statusObj.recipient_id || "").replace(/\D/g, "");
+            const errors = Array.isArray(statusObj.errors) ? statusObj.errors : [];
 
             if (!status) continue;
 
             console.log(
               `[api/webhooks/whatsapp] Processing status event: "${status}" for message: ${wamid}, recipient: ${recipient}`,
             );
+            if (errors.length > 0 || status === "failed") {
+              console.warn(
+                `[api/webhooks/whatsapp] Failure details for ${wamid} (${recipient}):`,
+                JSON.stringify(errors),
+              );
+            }
 
             // Attempt 1: Match exactly by provider_message_id
             if (wamid) {
-              const { data: updatedByMsgId } = await supabaseAdmin
+              const { data: matchedByMsgId } = await supabaseAdmin
                 .from("outreach_log")
-                .update({
-                  delivery_state: status,
-                })
-                .eq("provider_message_id", wamid)
-                .select("id");
+                .select("id, metadata")
+                .eq("provider_message_id", wamid);
 
-              if (updatedByMsgId && updatedByMsgId.length > 0) {
+              if (matchedByMsgId && matchedByMsgId.length > 0) {
+                for (const row of matchedByMsgId) {
+                  await updateOutreachStatus(supabaseAdmin, row, { status, wamid, errors });
+                }
                 console.log(
-                  `[api/webhooks/whatsapp] Successfully updated ${updatedByMsgId.length} outreach_log row(s) to "${status}" via message ID.`,
+                  `[api/webhooks/whatsapp] Successfully updated ${matchedByMsgId.length} outreach_log row(s) to "${status}" via message ID.`,
                 );
                 continue;
               }
@@ -194,20 +229,18 @@ export async function POST(req: NextRequest) {
                 // Update latest whatsapp dispatch for this candidate
                 const { data: latestOutreach } = await supabaseAdmin
                   .from("outreach_log")
-                  .select("id")
+                  .select("id, metadata")
                   .in("candidate_id", candIds)
                   .eq("channel", "whatsapp")
                   .order("sent_at", { ascending: false })
                   .limit(1);
 
                 if (latestOutreach && latestOutreach.length > 0) {
-                  await supabaseAdmin
-                    .from("outreach_log")
-                    .update({
-                      delivery_state: status,
-                      provider_message_id: wamid || undefined,
-                    })
-                    .eq("id", latestOutreach[0].id);
+                  await updateOutreachStatus(supabaseAdmin, latestOutreach[0], {
+                    status,
+                    wamid,
+                    errors,
+                  });
 
                   console.log(
                     `[api/webhooks/whatsapp] Successfully updated latest candidate outreach (${latestOutreach[0].id}) to "${status}".`,
