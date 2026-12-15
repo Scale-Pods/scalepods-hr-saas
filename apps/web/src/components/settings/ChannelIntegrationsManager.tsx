@@ -497,11 +497,45 @@ export function ChannelIntegrationsManager({
         toast.success("WhatsApp payment method verified on your WABA!");
       } else {
         toast.info(
-          "No payment method found on this WABA yet. Add one in Meta Billing Hub and verify again.",
+          "WABA verified, but Meta didn't return a billing activity event. If you've already added a card in Meta Billing Hub, click Confirm Payment Added.",
         );
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to verify WhatsApp payment setup.");
+    } finally {
+      setVerifyingPayment(false);
+    }
+  };
+
+  const handleConfirmWhatsAppPayment = async () => {
+    setVerifyingPayment(true);
+    try {
+      const res = await fetch("/api/integrations/whatsapp/payment", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify({ confirmed: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to confirm WhatsApp payment setup.");
+      }
+
+      if (data.payment) {
+        setIntegrations((prev) => ({
+          ...prev,
+          whatsapp: {
+            ...prev.whatsapp,
+            payment: data.payment,
+          },
+        }));
+      }
+
+      toast.success("WhatsApp payment setup confirmed!");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to confirm WhatsApp payment setup.");
     } finally {
       setVerifyingPayment(false);
     }
@@ -805,8 +839,26 @@ export function ChannelIntegrationsManager({
                     <RefreshCw className={`h-3 w-3 ${verifyingPayment ? "animate-spin" : ""}`} />
                     <span>Verify Setup</span>
                   </Button>
+                  {!integrations.whatsapp.payment?.has_payment_method && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs gap-1 border-emerald-500/30 text-emerald-500 hover:bg-emerald-500/10 hover:text-emerald-400"
+                      onClick={handleConfirmWhatsAppPayment}
+                      disabled={verifyingPayment}
+                    >
+                      <CheckCircle2 className="h-3 w-3" />
+                      <span>Confirm Payment Added</span>
+                    </Button>
+                  )}
                   {integrations.whatsapp.payment &&
-                    (integrations.whatsapp.payment.primary_funding_id ||
+                    (integrations.whatsapp.payment.waba_name ||
+                      integrations.whatsapp.payment.account_review_status ||
+                      integrations.whatsapp.payment.business_verification_status ||
+                      integrations.whatsapp.payment.billing_activity_event ||
+                      integrations.whatsapp.payment.verification_method ||
+                      integrations.whatsapp.payment.primary_funding_id ||
                       integrations.whatsapp.payment.payment_configuration ||
                       integrations.whatsapp.payment.payment_configurations.length > 0) && (
                       <Button
@@ -832,7 +884,8 @@ export function ChannelIntegrationsManager({
                   Select your business and WhatsApp Account (WABA ID:{" "}
                   <span className="font-mono text-foreground">{integrations.whatsapp.waba_id}</span>
                   ) in Meta Billing Hub to add a payment method manually, then click{" "}
-                  <strong className="text-foreground">Verify Setup</strong>.
+                  <strong className="text-foreground">Verify Setup</strong> or{" "}
+                  <strong className="text-foreground">Confirm Payment Added</strong>.
                 </p>
               )}
 
@@ -847,6 +900,40 @@ export function ChannelIntegrationsManager({
                         </strong>
                       </span>
                     )}
+                    {integrations.whatsapp.payment.account_review_status && (
+                      <span>
+                        Account Review:{" "}
+                        <strong className="text-foreground">
+                          {integrations.whatsapp.payment.account_review_status}
+                        </strong>
+                      </span>
+                    )}
+                    {integrations.whatsapp.payment.business_verification_status && (
+                      <span>
+                        Business Verification:{" "}
+                        <strong className="text-foreground">
+                          {integrations.whatsapp.payment.business_verification_status}
+                        </strong>
+                      </span>
+                    )}
+                    {integrations.whatsapp.payment.billing_activity_event && (
+                      <span>
+                        Billing Event:{" "}
+                        <code className="text-foreground">
+                          {integrations.whatsapp.payment.billing_activity_event}
+                        </code>
+                      </span>
+                    )}
+                    {integrations.whatsapp.payment.verification_method && (
+                      <span>
+                        Verified Via:{" "}
+                        <strong className="text-foreground">
+                          {integrations.whatsapp.payment.verification_method === "meta_activities"
+                            ? "Meta Billing Activity"
+                            : "Manual Confirmation"}
+                        </strong>
+                      </span>
+                    )}
                     {integrations.whatsapp.payment.primary_funding_id && (
                       <span>
                         Primary Funding ID:{" "}
@@ -855,12 +942,6 @@ export function ChannelIntegrationsManager({
                         </code>
                       </span>
                     )}
-                    <span>
-                      Configurations:{" "}
-                      <strong className="text-foreground">
-                        {integrations.whatsapp.payment.payment_configurations.length}
-                      </strong>
-                    </span>
                   </div>
                   {integrations.whatsapp.payment.payment_configuration && (
                     <div className="text-muted-foreground">

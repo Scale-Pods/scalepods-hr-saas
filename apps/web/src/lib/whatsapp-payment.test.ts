@@ -6,7 +6,7 @@ describe("fetchWabaPaymentStatus", () => {
     vi.restoreAllMocks();
   });
 
-  it("detects active payment when primary_funding_id and payment_configurations are returned", async () => {
+  it("detects active payment when BILLING_ADDED is present in WABA activities", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
@@ -14,7 +14,8 @@ describe("fetchWabaPaymentStatus", () => {
           JSON.stringify({
             id: "123456789",
             name: "ScalePods Test WABA",
-            primary_funding_id: "fund_999",
+            account_review_status: "APPROVED",
+            business_verification_status: "verified",
           }),
           { status: 200 },
         ),
@@ -24,10 +25,9 @@ describe("fetchWabaPaymentStatus", () => {
           JSON.stringify({
             data: [
               {
-                configuration_name: "default_upi",
-                provider_name: "razorpay",
-                provider_mid: "mid_123",
-                status: "Active",
+                event: "BILLING_ADDED",
+                object_type: "WABA",
+                timestamp: "2026-12-15T10:00:00+0000",
               },
             ],
           }),
@@ -43,24 +43,37 @@ describe("fetchWabaPaymentStatus", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "https://graph.facebook.com/v27.0/123456789?fields=id,name,primary_funding_id,payment_configuration,payment_configurations",
+      "https://graph.facebook.com/v27.0/123456789?fields=id,name,account_review_status,business_verification_status",
     );
     expect(fetchMock.mock.calls[1][0]).toBe(
-      "https://graph.facebook.com/v27.0/123456789/payment_configurations",
+      "https://graph.facebook.com/v27.0/123456789/activities",
     );
     expect(res.has_payment_method).toBe(true);
-    expect(res.primary_funding_id).toBe("fund_999");
+    expect(res.verification_method).toBe("meta_activities");
+    expect(res.billing_activity_event).toBe("BILLING_ADDED");
+    expect(res.account_review_status).toBe("APPROVED");
+    expect(res.business_verification_status).toBe("verified");
     expect(res.waba_name).toBe("ScalePods Test WABA");
-    expect(res.payment_configurations).toHaveLength(1);
     expect(res.error).toBeUndefined();
   });
 
-  it("returns has_payment_method=false when neither funding id nor configurations exist", async () => {
+  it("returns has_payment_method=false when no billing activity exists or activities endpoint fails", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ id: "123456789", name: "Empty WABA" }), { status: 200 }),
+        new Response(
+          JSON.stringify({
+            id: "123456789",
+            name: "Tech Provider WABA",
+            account_review_status: "APPROVED",
+          }),
+          { status: 200 },
+        ),
       )
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }));
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { message: "Unsupported get request." } }), {
+          status: 400,
+        }),
+      );
 
     const res = await fetchWabaPaymentStatus({
       wabaId: "123456789",
@@ -68,23 +81,43 @@ describe("fetchWabaPaymentStatus", () => {
     });
 
     expect(res.has_payment_method).toBe(false);
-    expect(res.payment_configurations).toEqual([]);
+    expect(res.account_review_status).toBe("APPROVED");
     expect(res.error).toBeUndefined();
     expect(META_BILLING_HUB_URL).toBe("https://business.facebook.com/latest/billing_hub/accounts");
   });
 
-  it("surfaces error when both Meta Graph API requests fail", async () => {
+  it("returns has_payment_method=false when latest billing event is BILLING_DELETED", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "123456789", name: "Test WABA" }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [{ event: "BILLING_DELETED" }, { event: "BILLING_ADDED" }],
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const res = await fetchWabaPaymentStatus({
+      wabaId: "123456789",
+      accessToken: "test-token",
+    });
+
+    expect(res.has_payment_method).toBe(false);
+    expect(res.billing_activity_event).toBe("BILLING_DELETED");
+    expect(res.error).toBeUndefined();
+  });
+
+  it("surfaces error when WABA fields request fails", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ error: { message: "Invalid OAuth access token." } }), {
           status: 401,
         }),
       )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ error: { message: "Invalid OAuth access token." } }), {
-          status: 401,
-        }),
-      );
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }));
 
     const res = await fetchWabaPaymentStatus({
       wabaId: "123456789",

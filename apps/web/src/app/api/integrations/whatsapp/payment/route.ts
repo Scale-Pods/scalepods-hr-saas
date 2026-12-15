@@ -3,7 +3,11 @@ import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
 import { requireIntegrationTier } from "@/lib/channel-integrations";
 import { supabaseServer } from "@/lib/supabase/server";
-import { fetchWabaPaymentStatus, META_BILLING_HUB_URL } from "@/lib/whatsapp-payment";
+import {
+  fetchWabaPaymentStatus,
+  META_BILLING_HUB_URL,
+  type WabaPaymentStatus,
+} from "@/lib/whatsapp-payment";
 
 export const dynamic = "force-dynamic";
 
@@ -27,17 +31,7 @@ async function authenticateRequest(req: NextRequest): Promise<{ id: string } | n
   }
 }
 
-export async function GET(req: NextRequest) {
-  const user = await authenticateRequest(req);
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const tierError = await requireIntegrationTier(user.id, "whatsapp");
-  if (tierError) {
-    return tierError;
-  }
-
+async function loadActiveWhatsappIntegration(userId: string) {
   const env = getEnv();
   const serviceKey =
     env.SUPABASE_SERVICE_ROLE_KEY ||
@@ -50,11 +44,26 @@ export async function GET(req: NextRequest) {
   const { data: row, error: fetchErr } = await adminClient
     .from("account_channel_integrations")
     .select("*")
-    .eq("account_id", user.id)
+    .eq("account_id", userId)
     .eq("channel", "whatsapp")
     .eq("status", "active")
     .maybeSingle();
 
+  return { adminClient, row, fetchErr };
+}
+
+export async function GET(req: NextRequest) {
+  const user = await authenticateRequest(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const tierError = await requireIntegrationTier(user.id, "whatsapp");
+  if (tierError) {
+    return tierError;
+  }
+
+  const { adminClient, row, fetchErr } = await loadActiveWhatsappIntegration(user.id);
   if (fetchErr) {
     return NextResponse.json({ error: fetchErr.message }, { status: 500 });
   }
@@ -73,13 +82,30 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const payment = await fetchWabaPaymentStatus({
+  const rawPayment = await fetchWabaPaymentStatus({
     wabaId: row.waba_id,
     accessToken,
   });
 
+  const existingMeta = (row.metadata || {}) as Record<string, unknown>;
+  const existingPayment = existingMeta.payment as Partial<WabaPaymentStatus> | undefined;
+
+  let payment: WabaPaymentStatus = rawPayment;
+  if (
+    !rawPayment.error &&
+    !rawPayment.has_payment_method &&
+    rawPayment.billing_activity_event !== "BILLING_DELETED" &&
+    existingPayment?.manually_confirmed_at
+  ) {
+    payment = {
+      ...rawPayment,
+      has_payment_method: true,
+      verification_method: "manual_confirm",
+      manually_confirmed_at: existingPayment.manually_confirmed_at,
+    };
+  }
+
   if (!payment.error) {
-    const existingMeta = (row.metadata || {}) as Record<string, unknown>;
     const updatedMeta = {
       ...existingMeta,
       payment,
@@ -108,6 +134,94 @@ export async function GET(req: NextRequest) {
       },
       { status: 502 },
     );
+  }
+
+  return NextResponse.json({
+    success: true,
+    payment,
+    billing_hub_url: META_BILLING_HUB_URL,
+  });
+}
+
+export async function POST(req: NextRequest) {
+  const user = await authenticateRequest(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const tierError = await requireIntegrationTier(user.id, "whatsapp");
+  if (tierError) {
+    return tierError;
+  }
+
+  const body = (await req.json().catch(() => ({}))) as { confirmed?: boolean };
+  const confirmed = body.confirmed !== false;
+
+  const { adminClient, row, fetchErr } = await loadActiveWhatsappIntegration(user.id);
+  if (fetchErr) {
+    return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+  }
+  if (!row?.waba_id) {
+    return NextResponse.json(
+      { error: "No active WhatsApp Business Account (WABA) connected." },
+      { status: 404 },
+    );
+  }
+
+  const accessToken = row.access_token || process.env.META_SYSTEM_USER_TOKEN;
+  if (!accessToken) {
+    return NextResponse.json(
+      { error: "Missing Meta access token for this WhatsApp integration." },
+      { status: 400 },
+    );
+  }
+
+  const rawPayment = await fetchWabaPaymentStatus({
+    wabaId: row.waba_id,
+    accessToken,
+  });
+
+  if (rawPayment.error) {
+    return NextResponse.json(
+      {
+        success: false,
+        error: rawPayment.error,
+        payment: rawPayment,
+        billing_hub_url: META_BILLING_HUB_URL,
+      },
+      { status: 502 },
+    );
+  }
+
+  const confirmedAt = new Date().toISOString();
+  const payment: WabaPaymentStatus = confirmed
+    ? {
+        ...rawPayment,
+        has_payment_method: true,
+        verification_method: rawPayment.has_payment_method
+          ? rawPayment.verification_method
+          : "manual_confirm",
+        manually_confirmed_at: rawPayment.has_payment_method ? undefined : confirmedAt,
+      }
+    : {
+        ...rawPayment,
+        manually_confirmed_at: undefined,
+      };
+
+  const existingMeta = (row.metadata || {}) as Record<string, unknown>;
+  const { error: updateErr } = await adminClient
+    .from("account_channel_integrations")
+    .update({
+      metadata: {
+        ...existingMeta,
+        payment,
+      },
+      updated_at: confirmedAt,
+    })
+    .eq("id", row.id);
+
+  if (updateErr) {
+    return NextResponse.json({ error: updateErr.message }, { status: 500 });
   }
 
   return NextResponse.json({
