@@ -897,7 +897,7 @@ export default function HomePage() {
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>100</strong> AI Voice Screenings
+                      <strong>100</strong> AI Voice Calls
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
@@ -973,7 +973,7 @@ export default function HomePage() {
                   <div className="flex items-start gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-blue-500 shrink-0 mt-0.5" />
                     <span>
-                      <strong>300</strong> AI Voice Screenings
+                      <strong>200</strong> AI Voice Calls
                     </span>
                   </div>
                   <div className="flex items-start gap-2">
