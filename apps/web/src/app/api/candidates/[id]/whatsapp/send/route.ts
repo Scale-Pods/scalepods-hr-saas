@@ -1,4 +1,4 @@
-import { createClient, type User } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getEnv } from "@/env";
@@ -17,19 +17,34 @@ const sendBodySchema = z.object({
   application_id: z.string().uuid().optional().nullable(),
 });
 
-async function authenticateUser(req: NextRequest): Promise<User | null> {
+async function getAuthenticatedContext(req: NextRequest): Promise<{
+  user: User;
+  db: SupabaseClient;
+} | null> {
   const env = getEnv();
+  const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+
   if (bearer) {
     const authClient = createClient(
       env.NEXT_PUBLIC_SUPABASE_URL,
       env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-      { auth: { persistSession: false } },
+      {
+        auth: { persistSession: false },
+        global: { headers: { Authorization: `Bearer ${bearer}` } },
+      },
     );
     const {
       data: { user },
     } = await authClient.auth.getUser(bearer);
-    if (user) return user;
+    if (user) {
+      const db = serviceKey
+        ? createClient(env.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
+            auth: { persistSession: false },
+          })
+        : (authClient as unknown as SupabaseClient);
+      return { user, db };
+    }
   }
 
   try {
@@ -37,25 +52,21 @@ async function authenticateUser(req: NextRequest): Promise<User | null> {
     const {
       data: { user },
     } = await serverClient.auth.getUser();
-    return user;
-  } catch {
-    return null;
-  }
-}
+    if (user) {
+      const db = serviceKey
+        ? createClient(env.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
+            auth: { persistSession: false },
+          })
+        : (serverClient as unknown as SupabaseClient);
+      return { user, db };
+    }
+  } catch {}
 
-function getAdminClient() {
-  const env = getEnv();
-  const serviceKey =
-    env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  return createClient(env.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
-    auth: { persistSession: false },
-  });
+  return null;
 }
 
 async function resolveCandidateForAccount(
-  admin: ReturnType<typeof getAdminClient>,
+  admin: SupabaseClient,
   accountId: string,
   candidateOrAppId: string,
 ): Promise<{
@@ -97,13 +108,13 @@ async function resolveCandidateForAccount(
  * Returns the WhatsApp message thread and 24-hour customer service window status.
  */
 export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const user = await authenticateUser(req);
-  if (!user) {
+  const auth = await getAuthenticatedContext(req);
+  if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const { user, db: admin } = auth;
 
   const { id } = await context.params;
-  const admin = getAdminClient();
   const candidate = await resolveCandidateForAccount(admin, user.id, id);
   if (!candidate) {
     return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
@@ -125,7 +136,15 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   }
 
   const rows = messages || [];
-  const lastInbound = [...rows].reverse().find((r) => r.direction === "inbound");
+  const lastInbound = [...rows]
+    .reverse()
+    .find(
+      (r) =>
+        r.direction === "inbound" ||
+        r.stage === "candidate_reply" ||
+        r.stage === "candidate_quick_reply" ||
+        r.delivery_state === "received",
+    );
   const window = computeWhatsAppWindow(lastInbound?.sent_at);
   const sender = await resolveAccountWhatsAppSender(user.id);
 
@@ -148,10 +167,11 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
  * Sends a free-form WhatsApp reply to a candidate inside Meta's 24-hour customer service window.
  */
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
-  const user = await authenticateUser(req);
-  if (!user) {
+  const auth = await getAuthenticatedContext(req);
+  if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const { user, db: admin } = auth;
 
   const body = await req.json().catch(() => null);
   const parsed = sendBodySchema.safeParse(body);
@@ -163,7 +183,6 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
 
   const { id } = await context.params;
-  const admin = getAdminClient();
   const candidate = await resolveCandidateForAccount(admin, user.id, id);
   if (!candidate) {
     return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
@@ -185,7 +204,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     .eq("account_id", user.id)
     .eq("candidate_id", candidate.id)
     .eq("channel", "whatsapp")
-    .eq("direction", "inbound")
+    .or(
+      "direction.eq.inbound,delivery_state.eq.received,stage.in.(candidate_reply,candidate_quick_reply)",
+    )
     .order("sent_at", { ascending: false })
     .limit(1)
     .maybeSingle();

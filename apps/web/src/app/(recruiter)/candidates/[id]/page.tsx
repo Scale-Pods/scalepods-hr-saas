@@ -1349,6 +1349,7 @@ export default function CandidateProfilePage() {
             candidateId={candidate.id}
             applicationId={application?.id ?? null}
             candidatePhone={candidate?.phone}
+            initialOutreach={outreach}
           />
         </SectionCard>
       )}

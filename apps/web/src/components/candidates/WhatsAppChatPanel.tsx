@@ -24,12 +24,41 @@ interface WhatsAppThreadMessage {
   id: string;
   sent_at: string;
   stage: string;
+  channel?: string;
   direction?: "outbound" | "inbound" | null;
   message_type?: string | null;
   delivery_state: string;
   fallback_used: boolean;
   message_body?: string | null;
   metadata?: Record<string, unknown> | null;
+}
+
+function isInboundMessage(m: WhatsAppThreadMessage): boolean {
+  return (
+    m.direction === "inbound" ||
+    m.delivery_state === "received" ||
+    m.stage === "candidate_reply" ||
+    m.stage === "candidate_quick_reply"
+  );
+}
+
+function computeClientWindow(messages: WhatsAppThreadMessage[]): WhatsAppWindowInfo {
+  const lastInbound = [...messages].reverse().find(isInboundMessage);
+  if (!lastInbound?.sent_at) {
+    return { windowOpen: false, lastInboundAt: null, windowExpiresAt: null, remainingMs: 0 };
+  }
+  const inboundMs = new Date(lastInbound.sent_at).getTime();
+  if (Number.isNaN(inboundMs)) {
+    return { windowOpen: false, lastInboundAt: null, windowExpiresAt: null, remainingMs: 0 };
+  }
+  const expiresMs = inboundMs + 24 * 60 * 60 * 1000;
+  const remainingMs = Math.max(0, expiresMs - Date.now());
+  return {
+    windowOpen: remainingMs > 0,
+    lastInboundAt: lastInbound.sent_at,
+    windowExpiresAt: new Date(expiresMs).toISOString(),
+    remainingMs,
+  };
 }
 
 interface WhatsAppWindowInfo {
@@ -79,13 +108,16 @@ export function WhatsAppChatPanel({
   candidateId,
   applicationId,
   candidatePhone,
+  initialOutreach = [],
 }: {
   candidateId: string;
   applicationId?: string | null;
   candidatePhone?: string | null;
+  initialOutreach?: WhatsAppThreadMessage[];
 }) {
   const [thread, setThread] = useState<WhatsAppThreadResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -96,11 +128,16 @@ export function WhatsAppChatPanel({
       const res = await fetch(`/api/candidates/${candidateId}/whatsapp/send`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      if (!res.ok) return;
+      if (!res.ok) {
+        const errJson = (await res.json().catch(() => ({}))) as { error?: string };
+        setFetchError(errJson.error || `Failed to load WhatsApp thread (${res.status})`);
+        return;
+      }
       const data = (await res.json()) as WhatsAppThreadResponse;
+      setFetchError(null);
       setThread(data);
     } catch {
-      // keep existing state on transient network error
+      setFetchError("Network error loading WhatsApp thread");
     } finally {
       setLoading(false);
     }
@@ -110,7 +147,12 @@ export function WhatsAppChatPanel({
     void fetchThread();
   }, [fetchThread]);
 
-  const messageCount = thread?.messages.length ?? 0;
+  const fallbackMessages = initialOutreach.filter((m) => !m.channel || m.channel === "whatsapp");
+  const messages = thread?.messages?.length ? thread.messages : fallbackMessages;
+  const effectiveWindow = thread?.window?.windowOpen
+    ? thread.window
+    : computeClientWindow(messages);
+  const messageCount = messages.length;
 
   useEffect(() => {
     if (messageCount > 0 && scrollRef.current) {
@@ -166,7 +208,7 @@ export function WhatsAppChatPanel({
     }
   };
 
-  if (!candidatePhone && (!thread || thread.messages.length === 0)) {
+  if (!candidatePhone && messages.length === 0) {
     return (
       <div className="rounded-xl border border-border/60 bg-muted/20 p-4 text-sm text-muted-foreground flex items-center gap-2">
         <MessageSquare className="h-4 w-4 shrink-0" />
@@ -175,8 +217,7 @@ export function WhatsAppChatPanel({
     );
   }
 
-  const messages = thread?.messages ?? [];
-  const windowOpen = thread?.window?.windowOpen ?? false;
+  const windowOpen = effectiveWindow.windowOpen;
   const optOut = thread?.whatsapp_opt_in === false;
 
   return (
@@ -190,7 +231,7 @@ export function WhatsAppChatPanel({
               className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1"
             >
               <Clock className="h-3 w-3" />
-              24h reply window open · {formatRemaining(thread?.window?.remainingMs ?? 0)}
+              24h reply window open · {formatRemaining(effectiveWindow.remainingMs)}
             </Badge>
           ) : (
             <Badge variant="outline" className="text-muted-foreground gap-1">
@@ -224,6 +265,14 @@ export function WhatsAppChatPanel({
         </Button>
       </div>
 
+      {/* Error banner */}
+      {fetchError && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive flex items-center gap-2">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          <span>{fetchError}</span>
+        </div>
+      )}
+
       {/* Thread */}
       <div
         ref={scrollRef}
@@ -244,7 +293,7 @@ export function WhatsAppChatPanel({
           </div>
         ) : (
           messages.map((m) => {
-            const isInbound = m.direction === "inbound";
+            const isInbound = isInboundMessage(m);
             const attachment = m.metadata?.attachment as
               | { filename?: string; path?: string }
               | undefined;
