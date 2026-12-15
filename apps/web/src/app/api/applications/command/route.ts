@@ -6,6 +6,7 @@ import {
 import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
+import { checkMonthlyVoiceCallLimit } from "@/lib/dialnexa-server";
 import { callN8nGateway } from "@/lib/n8n-gateway";
 
 export const dynamic = "force-dynamic";
@@ -754,6 +755,13 @@ async function triggerImmediateVoiceCallIfEligible(
       }
     }
     const isEnterprise = String(planTier).toLowerCase() === "enterprise";
+    const voiceLimitCheck = await checkMonthlyVoiceCallLimit(app.account_id);
+    if (voiceLimitCheck && !voiceLimitCheck.allowed) {
+      console.warn(
+        `[api/applications/command] Skipping auto voice call for account ${app.account_id}: ${voiceLimitCheck.error}`,
+      );
+      return;
+    }
 
     const camp = Array.isArray(app.campaigns)
       ? (app.campaigns[0] as {

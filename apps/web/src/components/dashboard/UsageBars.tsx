@@ -62,7 +62,7 @@ export interface UsageBarsProps {
 
 const USAGE_DEFS = [
   { key: "ai_interview", label: "AI interviews", fallback: "aiInterview" },
-  { key: "ai_voice_screening", label: "Voice screens", fallback: "aiVoiceScreening" },
+  { key: "ai_voice_screening", label: "AI voice calls", fallback: "aiVoiceScreening" },
   { key: "scheduled_round", label: "Scheduled rounds", fallback: "scheduledRound" },
 ] as const;
 

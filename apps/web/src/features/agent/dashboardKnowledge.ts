@@ -106,7 +106,7 @@ export const PLATFORM_KNOWLEDGE = {
         name: "Growth Plan",
         price: "$349/mo",
         limit:
-          "Unlimited resume screens, 100 AI interviews, 300 voice calls, assignments, calendar sync",
+          "Unlimited resume screens, 100 AI interviews, 200 AI voice calls, assignments, calendar sync",
       },
       {
         name: "Enterprise Plan",
@@ -328,7 +328,7 @@ export function getScalePodsDashboardAnswer(message: string): DashboardAgentResp
         "### ScalePods Subscription Plans\n\n" +
         "- **Free Tier ($0/mo):** 15 resume screens/mo, 1 active campaign, 1 AI interview credit, basic tracking.\n" +
         "- **Basic Plan ($149/mo):** 500 resume screens, 10 AI interviews, 100 AI voice screening calls, WhatsApp updates, up to 3 interview rounds.\n" +
-        "- **Growth Plan ($349/mo):** Unlimited resume screens, 100 AI interviews, 300 AI voice calls, take-home assignments, Google Calendar sync, up to 6 interview rounds.\n" +
+        "- **Growth Plan ($349/mo):** Unlimited resume screens, 100 AI interviews, 200 AI voice calls, take-home assignments, Google Calendar sync, up to 6 interview rounds.\n" +
         "- **Enterprise Plan ($1,099/mo or custom):** Unlimited resume screens, 6+ custom stages, dedicated RBAC team workspaces, custom cutoffs, priority 24/7 SLA.\n\n" +
         "Subscriptions are billed securely through Razorpay with cards, UPI, and international methods.",
       suggestions: [

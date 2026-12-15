@@ -8,7 +8,7 @@ import {
   resolveOutboundFromNumber,
   syncDialnexaAgentConfig,
 } from "@/lib/dialnexa";
-import { resolveWorkspaceDialnexaApiKey } from "@/lib/dialnexa-server";
+import { checkMonthlyVoiceCallLimit, resolveWorkspaceDialnexaApiKey } from "@/lib/dialnexa-server";
 
 export async function POST(req: Request) {
   try {
@@ -197,6 +197,22 @@ export async function POST(req: Request) {
     }
 
     const isEnterprise = String(planTier || "").toLowerCase() === "enterprise";
+    const voiceLimitCheck = await checkMonthlyVoiceCallLimit(
+      isUuid(accountId) ? accountId : undefined,
+    );
+    if (voiceLimitCheck && !voiceLimitCheck.allowed) {
+      return NextResponse.json(
+        {
+          error: voiceLimitCheck.error,
+          reason: "voice_calls_limit_reached",
+          current_count: voiceLimitCheck.currentCount,
+          limit: voiceLimitCheck.limit,
+          tier: voiceLimitCheck.tier,
+        },
+        { status: 403 },
+      );
+    }
+
     const workspaceDialnexaKey = await resolveWorkspaceDialnexaApiKey(
       isUuid(accountId) ? accountId : undefined,
     );

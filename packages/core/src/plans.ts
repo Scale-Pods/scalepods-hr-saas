@@ -96,7 +96,7 @@ export const PLANS: Record<Tier, Plan> = {
     scheduledRoundsPerMonth: 250,
     aiInterviewCreditsIncluded: 100,
     aiInterviewRollover: true,
-    aiVoiceScreeningCreditsIncluded: 300,
+    aiVoiceScreeningCreditsIncluded: 200,
     concurrentAiSessions: 10,
     offerLettersPerMonth: null,
     mediaRetentionDays: 365,

@@ -23,7 +23,7 @@ export const PLAN_CONFIGS: Record<SubscriptionTier, PlanConfig> = {
     testAmountPaise: 200, // ₹2
     prodAmountCents: 34900, // $349
     description:
-      "ScalePods Growth Subscription - Unlimited screens, 100 AI interviews, 300 AI voice calls, metered usage, custom identity",
+      "ScalePods Growth Subscription - Unlimited screens, 100 AI interviews, 200 AI voice calls, metered usage, custom identity",
   },
   enterprise: {
     name: "ScalePods Enterprise Plan",

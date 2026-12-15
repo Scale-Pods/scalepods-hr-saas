@@ -74,7 +74,7 @@ const COMPARE_METRICS: {
   { key: "aiInterview", label: "AI interviews / mo", format: (t) => limitLabel(t.aiInterview) },
   {
     key: "aiVoiceScreening",
-    label: "Voice screens / mo",
+    label: "AI voice calls / mo",
     format: (t) => limitLabel(t.aiVoiceScreening),
   },
   {
@@ -173,7 +173,7 @@ function BillingInner() {
       granted: reconciled.ai_interview.granted,
     },
     {
-      label: "Voice screens",
+      label: "AI voice calls",
       used: reconciled.ai_voice_screening.used,
       granted: reconciled.ai_voice_screening.granted,
     },

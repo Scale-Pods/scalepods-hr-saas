@@ -18,7 +18,7 @@ export interface TierLimits {
   resumesScreened: number | null;
   /** Monthly AI interview run credits */
   aiInterview: number | null;
-  /** Monthly voice screening call credits */
+  /** Monthly AI voice calls */
   aiVoiceScreening: number | null;
   /** Monthly scheduled-round slots */
   scheduledRound: number | null;
@@ -91,7 +91,7 @@ export const TIER_LIMITS: Record<Tier, TierLimits> = {
     activeCampaigns: 25,
     resumesScreened: null,
     aiInterview: 100,
-    aiVoiceScreening: 300,
+    aiVoiceScreening: 200,
     scheduledRound: 250,
     offersPerMonth: null,
     whatsapp: true,

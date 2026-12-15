@@ -172,10 +172,10 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
         expect(roundTypeAllowed(tier, rt)).toBe(true);
       }
       expect(limits.assignment).toBe(true);
-      expect(limits.aiVoiceScreening).toBe(300);
+      expect(limits.aiVoiceScreening).toBe(200);
       expect(limits.aiInterview).toBe(100);
       expect(limits.scheduledRound).toBe(250);
-      expect(plan.aiVoiceScreeningCreditsIncluded).toBe(300);
+      expect(plan.aiVoiceScreeningCreditsIncluded).toBe(200);
       expect(plan.aiInterviewCreditsIncluded).toBe(100);
       expect(plan.scheduledRoundsPerMonth).toBe(250);
     });
