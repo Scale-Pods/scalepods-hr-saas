@@ -498,7 +498,7 @@ function AuthInner() {
                   type="button"
                   onClick={google}
                   disabled={busy}
-                  className="mb-3 flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/60 bg-slate-800/40 px-4 py-2 text-xs font-medium text-white shadow-sm transition-all hover:bg-slate-800/80 hover:border-slate-600 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="mb-1.5 flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-700/60 bg-slate-800/40 px-4 py-2 text-xs font-medium text-white shadow-sm transition-all hover:bg-slate-800/80 hover:border-slate-600 active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {busy ? (
                     <>
@@ -529,6 +529,10 @@ function AuthInner() {
                     </>
                   )}
                 </button>
+                <p className="mb-3 text-center text-[11px] text-slate-400">
+                  Use your company Google Workspace email — personal Gmail accounts are not
+                  supported.
+                </p>
 
                 <div className="relative mb-4">
                   <div className="absolute inset-0 flex items-center">

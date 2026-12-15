@@ -36,6 +36,7 @@ function VerifyInner() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRetryingGoogle, setIsRetryingGoogle] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -320,8 +321,38 @@ function VerifyInner() {
     );
   }
 
+  const handleRetryGoogle = async () => {
+    setIsRetryingGoogle(true);
+    try {
+      const supabase = supabaseBrowser();
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          queryParams: { access_type: "offline", prompt: "select_account" },
+          redirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+      if (error) {
+        showErrorToast(error.message);
+        setIsRetryingGoogle(false);
+        return;
+      }
+      if (data?.url) {
+        window.location.href = data.url;
+      }
+    } catch (err) {
+      showErrorToast(
+        err instanceof Error ? err.message : "Failed to initiate Google sign in. Please try again.",
+      );
+      setIsRetryingGoogle(false);
+    }
+  };
+
   if (status === "error") {
     const isPkceMismatch = errorMessage?.toLowerCase().includes("code verifier");
+    const isDatabaseSaveError = errorMessage
+      ?.toLowerCase()
+      .includes("database error saving new user");
     const typeParam = searchParams.get("type");
     const isRecovery = typeParam === "recovery";
 
@@ -334,23 +365,51 @@ function VerifyInner() {
           <h2 className="text-xl font-bold tracking-tight text-white">
             {isPkceMismatch
               ? "Different Browser or Device"
-              : isRecovery
-                ? "Invalid or Expired Reset Link"
-                : "Invalid or Expired Link"}
+              : isDatabaseSaveError
+                ? "Work Email Required"
+                : isRecovery
+                  ? "Invalid or Expired Reset Link"
+                  : "Invalid or Expired Link"}
           </h2>
           <p className="mt-2 text-sm text-slate-400">
             {isPkceMismatch
               ? isRecovery
                 ? "For security, this reset link must be opened in the same browser and profile where you requested it. You can copy the link from your email and paste it into that browser, or request a new reset link."
                 : "For security, this confirmation link must be opened in the same browser and profile where you signed up. You can copy the link from your email and paste it into that browser, or sign in directly."
-              : errorMessage ||
-                (isRecovery
-                  ? "This reset link may have expired or has already been used."
-                  : "This confirmation link may have expired or has already been used.")}
+              : isDatabaseSaveError
+                ? "Personal email addresses (such as @gmail.com or @yahoo.com) are not permitted for recruiter accounts, or your organization's domain has reached its free-tier limit. Please continue with your official company work email."
+                : errorMessage ||
+                  (isRecovery
+                    ? "This reset link may have expired or has already been used."
+                    : "This confirmation link may have expired or has already been used.")}
           </p>
 
           <div className="mt-6 flex flex-col gap-2.5">
-            {isRecovery ? (
+            {isDatabaseSaveError ? (
+              <>
+                <Button
+                  type="button"
+                  onClick={handleRetryGoogle}
+                  disabled={isRetryingGoogle}
+                  className="w-full rounded-xl bg-gradient-to-r from-blue-600 to-cyan-600 py-2.5 font-semibold text-white shadow-lg shadow-blue-500/25 transition hover:from-blue-500 hover:to-cyan-500"
+                >
+                  {isRetryingGoogle ? (
+                    <span className="flex items-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Opening Google…
+                    </span>
+                  ) : (
+                    "Choose another Google account"
+                  )}
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  className="w-full rounded-xl border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Link href="/auth">Sign in with work email</Link>
+                </Button>
+              </>
+            ) : isRecovery ? (
               <>
                 <Button
                   asChild
