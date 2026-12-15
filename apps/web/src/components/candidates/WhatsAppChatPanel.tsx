@@ -338,7 +338,7 @@ export function WhatsAppChatPanel({
       </div>
 
       {/* Composer */}
-      <div className="flex items-end gap-2">
+      <div className="flex items-stretch gap-2">
         <Textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -363,7 +363,7 @@ export function WhatsAppChatPanel({
           type="button"
           onClick={() => void handleSend()}
           disabled={!windowOpen || optOut || sending || !draft.trim()}
-          className="h-11 px-4 rounded-xl gap-1.5 shrink-0"
+          className="h-auto min-h-[44px] px-5 rounded-xl gap-1.5 shrink-0"
         >
           {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           Send
