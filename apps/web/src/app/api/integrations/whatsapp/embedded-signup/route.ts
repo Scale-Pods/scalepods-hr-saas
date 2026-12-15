@@ -17,6 +17,7 @@ const signupPayloadSchema = z.object({
   code: z.string().min(1, "Authorization code is required"),
   waba_id: z.string().optional(),
   phone_number_id: z.string().optional(),
+  business_id: z.string().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -60,7 +61,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { code, waba_id: clientWabaId, phone_number_id: clientPhoneId } = parsed.data;
+  const {
+    code,
+    waba_id: clientWabaId,
+    phone_number_id: clientPhoneId,
+    business_id: clientBusinessId,
+  } = parsed.data;
 
   const appId = process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || "";
   const appSecret = process.env.META_APP_SECRET || "";
@@ -226,6 +232,8 @@ export async function POST(req: NextRequest) {
     displayPhoneNumber = `WABA Phone (${clientPhoneId.slice(-6)})`;
   }
 
+  const resolvedBusinessId = paymentStatus?.business_id || clientBusinessId || "";
+
   // 6. Save to account_channel_integrations via admin Supabase client
   const env = getEnv();
   const serviceKey =
@@ -248,6 +256,7 @@ export async function POST(req: NextRequest) {
     metadata: {
       verified_name: verifiedBusinessName || null,
       connected_at_timestamp: Date.now(),
+      ...(resolvedBusinessId ? { business_id: resolvedBusinessId } : {}),
       ...(templatesMap ? { templates: templatesMap } : {}),
       ...(templatesSyncedAt ? { templates_synced_at: templatesSyncedAt } : {}),
       ...(paymentStatus ? { payment: paymentStatus } : {}),
@@ -270,6 +279,7 @@ export async function POST(req: NextRequest) {
     phone_number: displayPhoneNumber,
     phone_number_id: resolvedPhoneNumberId,
     waba_id: resolvedWabaId,
+    business_id: resolvedBusinessId || null,
     templates_summary: templatesSummary || null,
     payment: paymentStatus || null,
   });

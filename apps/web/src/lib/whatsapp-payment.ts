@@ -1,5 +1,31 @@
 export const META_BILLING_HUB_URL = "https://business.facebook.com/latest/billing_hub/accounts";
 
+/**
+ * Builds a Meta Billing Hub URL scoped to the client's Business Portfolio and WABA when known.
+ */
+export function getMetaBillingHubUrl({
+  businessId,
+  wabaId,
+}: {
+  businessId?: string | null;
+  wabaId?: string | null;
+} = {}): string {
+  const cleanBusinessId = businessId?.trim();
+  const cleanWabaId = wabaId?.trim();
+  if (!cleanBusinessId && !cleanWabaId) {
+    return META_BILLING_HUB_URL;
+  }
+
+  const url = new URL(META_BILLING_HUB_URL);
+  if (cleanBusinessId) {
+    url.searchParams.set("business_id", cleanBusinessId);
+  }
+  if (cleanWabaId) {
+    url.searchParams.set("asset_id", cleanWabaId);
+  }
+  return url.toString();
+}
+
 export interface WabaPaymentConfigurationItem {
   configuration_name?: string;
   provider_name?: string;
@@ -12,6 +38,7 @@ export interface WabaPaymentConfigurationItem {
 
 export interface WabaPaymentStatus {
   waba_id: string;
+  business_id?: string;
   waba_name?: string;
   account_review_status?: string;
   business_verification_status?: string;
@@ -39,6 +66,10 @@ interface WabaFieldsResponse extends MetaGraphErrorPayload {
   name?: string;
   account_review_status?: string;
   business_verification_status?: string;
+  owner_business_info?: {
+    id?: string;
+    name?: string;
+  };
 }
 
 interface WabaActivityItem {
@@ -89,7 +120,7 @@ export async function fetchWabaPaymentStatus({
 
   const fieldsUrl = `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(
     wabaId,
-  )}?fields=id,name,account_review_status,business_verification_status`;
+  )}?fields=id,name,account_review_status,business_verification_status,owner_business_info`;
   const activitiesUrl = `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(
     wabaId,
   )}/activities`;
@@ -129,6 +160,7 @@ export async function fetchWabaPaymentStatus({
 
   return {
     waba_id: fieldsPayload?.id || wabaId,
+    business_id: fieldsPayload?.owner_business_info?.id || undefined,
     waba_name: fieldsPayload?.name || undefined,
     account_review_status: fieldsPayload?.account_review_status || undefined,
     business_verification_status: fieldsPayload?.business_verification_status || undefined,

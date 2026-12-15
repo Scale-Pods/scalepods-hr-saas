@@ -5,7 +5,7 @@ import { requireIntegrationTier } from "@/lib/channel-integrations";
 import { supabaseServer } from "@/lib/supabase/server";
 import {
   fetchWabaPaymentStatus,
-  META_BILLING_HUB_URL,
+  getMetaBillingHubUrl,
   type WabaPaymentStatus,
 } from "@/lib/whatsapp-payment";
 
@@ -105,9 +105,15 @@ export async function GET(req: NextRequest) {
     };
   }
 
+  const billingHubUrl = getMetaBillingHubUrl({
+    businessId: payment.business_id || (existingMeta.business_id as string | undefined),
+    wabaId: row.waba_id,
+  });
+
   if (!payment.error) {
     const updatedMeta = {
       ...existingMeta,
+      ...(payment.business_id ? { business_id: payment.business_id } : {}),
       payment,
     };
 
@@ -130,7 +136,7 @@ export async function GET(req: NextRequest) {
         success: false,
         error: payment.error,
         payment,
-        billing_hub_url: META_BILLING_HUB_URL,
+        billing_hub_url: billingHubUrl,
       },
       { status: 502 },
     );
@@ -139,7 +145,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     success: true,
     payment,
-    billing_hub_url: META_BILLING_HUB_URL,
+    billing_hub_url: billingHubUrl,
   });
 }
 
@@ -181,13 +187,19 @@ export async function POST(req: NextRequest) {
     accessToken,
   });
 
+  const existingMeta = (row.metadata || {}) as Record<string, unknown>;
+  const billingHubUrl = getMetaBillingHubUrl({
+    businessId: rawPayment.business_id || (existingMeta.business_id as string | undefined),
+    wabaId: row.waba_id,
+  });
+
   if (rawPayment.error) {
     return NextResponse.json(
       {
         success: false,
         error: rawPayment.error,
         payment: rawPayment,
-        billing_hub_url: META_BILLING_HUB_URL,
+        billing_hub_url: billingHubUrl,
       },
       { status: 502 },
     );
@@ -208,12 +220,12 @@ export async function POST(req: NextRequest) {
         manually_confirmed_at: undefined,
       };
 
-  const existingMeta = (row.metadata || {}) as Record<string, unknown>;
   const { error: updateErr } = await adminClient
     .from("account_channel_integrations")
     .update({
       metadata: {
         ...existingMeta,
+        ...(payment.business_id ? { business_id: payment.business_id } : {}),
         payment,
       },
       updated_at: confirmedAt,
@@ -227,6 +239,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     success: true,
     payment,
-    billing_hub_url: META_BILLING_HUB_URL,
+    billing_hub_url: billingHubUrl,
   });
 }

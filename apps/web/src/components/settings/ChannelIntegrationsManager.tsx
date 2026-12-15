@@ -27,7 +27,7 @@ import { Button } from "@/components/ui/button";
 import { VoiceSetupGuideButton } from "@/components/voice/guide/voice-guide";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
 import { useGuideStep } from "@/lib/voice/setup/bus";
-import { META_BILLING_HUB_URL } from "@/lib/whatsapp-payment";
+import { getMetaBillingHubUrl } from "@/lib/whatsapp-payment";
 import { extractTemplateVariableCount } from "@/lib/whatsapp-templates";
 
 declare global {
@@ -117,7 +117,11 @@ export function ChannelIntegrationsManager({
     graph_version?: string;
   } | null>(null);
   const [fbSdkReady, setFbSdkReady] = useState(false);
-  const waSessionInfoRef = useRef<{ waba_id?: string; phone_number_id?: string }>({});
+  const waSessionInfoRef = useRef<{
+    waba_id?: string;
+    phone_number_id?: string;
+    business_id?: string;
+  }>({});
 
   const [integrations, setIntegrations] = useState<AccountChannelIntegrationsSummary>({
     email: { connected: false },
@@ -219,14 +223,14 @@ export function ChannelIntegrationsManager({
           await new Promise((resolve) => setTimeout(resolve, 400));
         }
 
-        const { waba_id, phone_number_id } = waSessionInfoRef.current;
+        const { waba_id, phone_number_id, business_id } = waSessionInfoRef.current;
         const res = await fetch("/api/integrations/whatsapp/embedded-signup", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
           },
-          body: JSON.stringify({ code, waba_id, phone_number_id }),
+          body: JSON.stringify({ code, waba_id, phone_number_id, business_id }),
         });
 
         if (res.ok) {
@@ -284,11 +288,13 @@ export function ChannelIntegrationsManager({
           waSessionInfoRef.current = {
             waba_id: data.data?.waba_id || waSessionInfoRef.current.waba_id,
             phone_number_id: data.data?.phone_number_id || waSessionInfoRef.current.phone_number_id,
+            business_id: data.data?.business_id || waSessionInfoRef.current.business_id,
           };
-        } else if (data.data?.waba_id || data.data?.phone_number_id) {
+        } else if (data.data?.waba_id || data.data?.phone_number_id || data.data?.business_id) {
           waSessionInfoRef.current = {
             waba_id: data.data?.waba_id || waSessionInfoRef.current.waba_id,
             phone_number_id: data.data?.phone_number_id || waSessionInfoRef.current.phone_number_id,
+            business_id: data.data?.business_id || waSessionInfoRef.current.business_id,
           };
         } else if (data.event === "CANCEL") {
           setConnectingWhatsApp(false);
@@ -819,7 +825,16 @@ export function ChannelIntegrationsManager({
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Button asChild variant="outline" size="sm" className="h-7 px-2.5 text-xs gap-1">
-                    <a href={META_BILLING_HUB_URL} target="_blank" rel="noopener noreferrer">
+                    <a
+                      href={getMetaBillingHubUrl({
+                        businessId:
+                          integrations.whatsapp.business_id ||
+                          integrations.whatsapp.payment?.business_id,
+                        wabaId: integrations.whatsapp.waba_id,
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
                       <ExternalLink className="h-3 w-3" />
                       <span>
                         {integrations.whatsapp.payment?.has_payment_method

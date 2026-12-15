@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchWabaPaymentStatus, META_BILLING_HUB_URL } from "./whatsapp-payment";
+import {
+  fetchWabaPaymentStatus,
+  getMetaBillingHubUrl,
+  META_BILLING_HUB_URL,
+} from "./whatsapp-payment";
 
 describe("fetchWabaPaymentStatus", () => {
   afterEach(() => {
@@ -16,6 +20,7 @@ describe("fetchWabaPaymentStatus", () => {
             name: "ScalePods Test WABA",
             account_review_status: "APPROVED",
             business_verification_status: "verified",
+            owner_business_info: { id: "1914617275766783", name: "Birendra Industries Pvt Ltd" },
           }),
           { status: 200 },
         ),
@@ -43,7 +48,7 @@ describe("fetchWabaPaymentStatus", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0][0]).toBe(
-      "https://graph.facebook.com/v27.0/123456789?fields=id,name,account_review_status,business_verification_status",
+      "https://graph.facebook.com/v27.0/123456789?fields=id,name,account_review_status,business_verification_status,owner_business_info",
     );
     expect(fetchMock.mock.calls[1][0]).toBe(
       "https://graph.facebook.com/v27.0/123456789/activities",
@@ -54,6 +59,7 @@ describe("fetchWabaPaymentStatus", () => {
     expect(res.account_review_status).toBe("APPROVED");
     expect(res.business_verification_status).toBe("verified");
     expect(res.waba_name).toBe("ScalePods Test WABA");
+    expect(res.business_id).toBe("1914617275766783");
     expect(res.error).toBeUndefined();
   });
 
@@ -84,6 +90,10 @@ describe("fetchWabaPaymentStatus", () => {
     expect(res.account_review_status).toBe("APPROVED");
     expect(res.error).toBeUndefined();
     expect(META_BILLING_HUB_URL).toBe("https://business.facebook.com/latest/billing_hub/accounts");
+    expect(getMetaBillingHubUrl({ businessId: "1914617275766783", wabaId: "123456789" })).toBe(
+      "https://business.facebook.com/latest/billing_hub/accounts?business_id=1914617275766783&asset_id=123456789",
+    );
+    expect(getMetaBillingHubUrl()).toBe(META_BILLING_HUB_URL);
   });
 
   it("returns has_payment_method=false when latest billing event is BILLING_DELETED", async () => {

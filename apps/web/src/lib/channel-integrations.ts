@@ -45,10 +45,12 @@ export interface AccountChannelIntegrationsSummary {
     phone_number?: string;
     phone_number_id?: string;
     waba_id?: string;
+    business_id?: string;
     status?: string;
     templates_synced_at?: string;
     templates_summary?: WhatsAppTemplatesSummary;
     templates?: WhatsAppTemplateStatusRecord[];
+    business_id?: string;
     payment?: WabaPaymentStatus;
   };
   fallbacks: {
@@ -291,6 +293,7 @@ export async function getAccountIntegrationsSummary(
   const waMeta = (waRow?.metadata || {}) as {
     templates?: Record<string, WhatsAppTemplateStatusRecord>;
     templates_synced_at?: string;
+    business_id?: string;
     payment?: WabaPaymentStatus;
   };
   const waTemplatesMap = waMeta.templates;
@@ -329,6 +332,7 @@ export async function getAccountIntegrationsSummary(
       phone_number: waRow?.phone_number || undefined,
       phone_number_id: waRow?.phone_number_id || undefined,
       waba_id: waRow?.waba_id || undefined,
+      business_id: waMeta.business_id || waMeta.payment?.business_id || undefined,
       status: waRow?.status || "not_connected",
       templates_synced_at: waMeta.templates_synced_at,
       templates_summary: waRow?.phone_number_id
