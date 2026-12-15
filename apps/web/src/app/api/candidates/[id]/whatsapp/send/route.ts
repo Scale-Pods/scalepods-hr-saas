@@ -75,27 +75,34 @@ async function resolveCandidateForUser(
     account_id: string;
     name: string | null;
     phone: string | null;
-    whatsapp_opt_in: boolean | null;
+    whatsapp_opt_in: boolean;
   } | null;
   forbidden: boolean;
 }> {
-  let { data: cand } = await admin
+  let { data: cand, error: candErr } = await admin
     .from("candidates")
-    .select("id, account_id, name, phone, whatsapp_opt_in")
+    .select("id, account_id, name, phone")
     .eq("id", candidateOrAppId)
     .maybeSingle();
+
+  if (candErr) {
+    console.error("[api/candidates/whatsapp/send] Candidate lookup error:", candErr.message);
+  }
+
+  let optInFromApp: boolean | null = null;
 
   if (!cand) {
     const { data: app } = await admin
       .from("applications")
-      .select("candidate_id")
+      .select("candidate_id, whatsapp_opt_in")
       .eq("id", candidateOrAppId)
       .maybeSingle();
 
     if (app?.candidate_id) {
+      optInFromApp = app.whatsapp_opt_in ?? null;
       const { data: candByApp } = await admin
         .from("candidates")
-        .select("id, account_id, name, phone, whatsapp_opt_in")
+        .select("id, account_id, name, phone")
         .eq("id", app.candidate_id)
         .maybeSingle();
       cand = candByApp ?? null;
@@ -119,7 +126,22 @@ async function resolveCandidateForUser(
     }
   }
 
-  return { candidate: cand, forbidden: false };
+  if (optInFromApp === null) {
+    const { data: latestApp } = await admin
+      .from("applications")
+      .select("whatsapp_opt_in")
+      .eq("candidate_id", cand.id)
+      .eq("account_id", cand.account_id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    optInFromApp = latestApp?.whatsapp_opt_in ?? true;
+  }
+
+  return {
+    candidate: { ...cand, whatsapp_opt_in: optInFromApp ?? true },
+    forbidden: false,
+  };
 }
 
 /**

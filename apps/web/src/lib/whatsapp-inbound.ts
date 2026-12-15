@@ -371,12 +371,12 @@ export async function processInboundWhatsAppMessage(
     return { stored: false, reason: "candidate_not_found" };
   }
 
-  // Opt-out keyword trigger
+  // Opt-out keyword trigger (whatsapp_opt_in lives on applications)
   if (parsed.isOptOut) {
     await supabaseAdmin
-      .from("candidates")
+      .from("applications")
       .update({ whatsapp_opt_in: false })
-      .eq("id", resolved.candidateId)
+      .eq("candidate_id", resolved.candidateId)
       .eq("account_id", resolved.accountId);
   }
 
