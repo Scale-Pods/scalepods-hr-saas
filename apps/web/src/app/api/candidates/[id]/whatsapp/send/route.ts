@@ -1,0 +1,296 @@
+import { createClient, type User } from "@supabase/supabase-js";
+import { type NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { getEnv } from "@/env";
+import {
+  PLATFORM_FALLBACK_WHATSAPP_NUMBER,
+  PLATFORM_FALLBACK_WHATSAPP_PHONE_ID,
+  resolveAccountWhatsAppSender,
+} from "@/lib/channel-integrations";
+import { supabaseServer } from "@/lib/supabase/server";
+import { computeWhatsAppWindow } from "@/lib/whatsapp-inbound";
+
+export const dynamic = "force-dynamic";
+
+const sendBodySchema = z.object({
+  message: z.string().trim().min(1, "Message cannot be empty").max(4096, "Message too long"),
+  application_id: z.string().uuid().optional().nullable(),
+});
+
+async function authenticateUser(req: NextRequest): Promise<User | null> {
+  const env = getEnv();
+  const bearer = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+  if (bearer) {
+    const authClient = createClient(
+      env.NEXT_PUBLIC_SUPABASE_URL,
+      env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+      { auth: { persistSession: false } },
+    );
+    const {
+      data: { user },
+    } = await authClient.auth.getUser(bearer);
+    if (user) return user;
+  }
+
+  try {
+    const serverClient = await supabaseServer();
+    const {
+      data: { user },
+    } = await serverClient.auth.getUser();
+    return user;
+  } catch {
+    return null;
+  }
+}
+
+function getAdminClient() {
+  const env = getEnv();
+  const serviceKey =
+    env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  return createClient(env.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
+    auth: { persistSession: false },
+  });
+}
+
+async function resolveCandidateForAccount(
+  admin: ReturnType<typeof getAdminClient>,
+  accountId: string,
+  candidateOrAppId: string,
+): Promise<{
+  id: string;
+  name: string | null;
+  phone: string | null;
+  whatsapp_opt_in: boolean | null;
+} | null> {
+  const { data: cand } = await admin
+    .from("candidates")
+    .select("id, name, phone, whatsapp_opt_in")
+    .eq("id", candidateOrAppId)
+    .eq("account_id", accountId)
+    .maybeSingle();
+
+  if (cand) return cand;
+
+  const { data: app } = await admin
+    .from("applications")
+    .select("candidate_id")
+    .eq("id", candidateOrAppId)
+    .eq("account_id", accountId)
+    .maybeSingle();
+
+  if (!app?.candidate_id) return null;
+
+  const { data: candByApp } = await admin
+    .from("candidates")
+    .select("id, name, phone, whatsapp_opt_in")
+    .eq("id", app.candidate_id)
+    .eq("account_id", accountId)
+    .maybeSingle();
+
+  return candByApp ?? null;
+}
+
+/**
+ * GET /api/candidates/[id]/whatsapp/send
+ * Returns the WhatsApp message thread and 24-hour customer service window status.
+ */
+export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const user = await authenticateUser(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await context.params;
+  const admin = getAdminClient();
+  const candidate = await resolveCandidateForAccount(admin, user.id, id);
+  if (!candidate) {
+    return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
+  }
+
+  const { data: messages, error } = await admin
+    .from("outreach_log")
+    .select(
+      "id, sent_at, stage, channel, direction, message_type, delivery_state, fallback_used, message_body, provider_message_id, reply_to_wamid, recipient, metadata",
+    )
+    .eq("account_id", user.id)
+    .eq("candidate_id", candidate.id)
+    .eq("channel", "whatsapp")
+    .order("sent_at", { ascending: true })
+    .limit(200);
+
+  if (error) {
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  const rows = messages || [];
+  const lastInbound = [...rows].reverse().find((r) => r.direction === "inbound");
+  const window = computeWhatsAppWindow(lastInbound?.sent_at);
+  const sender = await resolveAccountWhatsAppSender(user.id);
+
+  return NextResponse.json({
+    candidate_id: candidate.id,
+    candidate_phone: candidate.phone,
+    whatsapp_opt_in: candidate.whatsapp_opt_in ?? true,
+    messages: rows,
+    window,
+    sender: {
+      is_fallback: sender.is_fallback,
+      phone_number: sender.phone_number || PLATFORM_FALLBACK_WHATSAPP_NUMBER,
+      phone_number_id: sender.phone_number_id || PLATFORM_FALLBACK_WHATSAPP_PHONE_ID,
+    },
+  });
+}
+
+/**
+ * POST /api/candidates/[id]/whatsapp/send
+ * Sends a free-form WhatsApp reply to a candidate inside Meta's 24-hour customer service window.
+ */
+export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const user = await authenticateUser(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await req.json().catch(() => null);
+  const parsed = sendBodySchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+
+  const { id } = await context.params;
+  const admin = getAdminClient();
+  const candidate = await resolveCandidateForAccount(admin, user.id, id);
+  if (!candidate) {
+    return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
+  }
+
+  if (!candidate.phone) {
+    return NextResponse.json({ error: "Candidate has no phone number on file." }, { status: 400 });
+  }
+
+  const recipientDigits = candidate.phone.replace(/\D/g, "");
+  if (recipientDigits.length < 10) {
+    return NextResponse.json({ error: "Candidate phone number is invalid." }, { status: 400 });
+  }
+
+  // Verify 24-hour customer service window from latest inbound WhatsApp message
+  const { data: latestInbound } = await admin
+    .from("outreach_log")
+    .select("sent_at")
+    .eq("account_id", user.id)
+    .eq("candidate_id", candidate.id)
+    .eq("channel", "whatsapp")
+    .eq("direction", "inbound")
+    .order("sent_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const window = computeWhatsAppWindow(latestInbound?.sent_at);
+  if (!window.windowOpen) {
+    return NextResponse.json(
+      {
+        error:
+          "The 24-hour WhatsApp reply window is closed. Free-form replies can only be sent within 24 hours of a candidate's reply.",
+        code: "whatsapp_window_closed",
+        window,
+      },
+      { status: 409 },
+    );
+  }
+
+  const sender = await resolveAccountWhatsAppSender(user.id);
+  const phoneNumberId = sender.phone_number_id || PLATFORM_FALLBACK_WHATSAPP_PHONE_ID;
+  const metaToken = sender.is_fallback
+    ? process.env.META_SYSTEM_USER_TOKEN || ""
+    : sender.access_token || process.env.META_SYSTEM_USER_TOKEN || "";
+
+  if (!metaToken) {
+    return NextResponse.json(
+      { error: "WhatsApp sending credentials are not configured for this account." },
+      { status: 503 },
+    );
+  }
+
+  const graphVersion = process.env.META_GRAPH_VERSION || "v25.0";
+  const metaRes = await fetch(
+    `https://graph.facebook.com/${graphVersion}/${phoneNumberId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${metaToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: recipientDigits,
+        type: "text",
+        text: {
+          preview_url: false,
+          body: parsed.data.message,
+        },
+      }),
+    },
+  );
+
+  const metaJson = (await metaRes.json().catch(() => ({}))) as {
+    messages?: Array<{ id?: string }>;
+    error?: { message?: string; code?: number };
+  };
+
+  if (!metaRes.ok) {
+    console.error("[api/candidates/whatsapp/send] Meta API error:", JSON.stringify(metaJson));
+    return NextResponse.json(
+      {
+        error: metaJson.error?.message || "Failed to send WhatsApp message via Meta.",
+        meta_error_code: metaJson.error?.code,
+      },
+      { status: 502 },
+    );
+  }
+
+  const wamid = metaJson.messages?.[0]?.id || null;
+  const now = new Date().toISOString();
+
+  const { data: inserted, error: insertErr } = await admin
+    .from("outreach_log")
+    .insert({
+      account_id: user.id,
+      candidate_id: candidate.id,
+      application_id: parsed.data.application_id ?? null,
+      stage: "recruiter_reply",
+      channel: "whatsapp",
+      direction: "outbound",
+      message_type: "text",
+      delivery_state: "sent",
+      fallback_used: sender.is_fallback,
+      sent_at: now,
+      message_body: parsed.data.message,
+      provider_message_id: wamid,
+      recipient: recipientDigits,
+      metadata: {
+        sent_by_user_id: user.id,
+        phone_number_id: phoneNumberId,
+      },
+    })
+    .select(
+      "id, sent_at, stage, channel, direction, message_type, delivery_state, fallback_used, message_body, provider_message_id, reply_to_wamid, recipient, metadata",
+    )
+    .single();
+
+  if (insertErr) {
+    console.error("[api/candidates/whatsapp/send] DB insert error:", insertErr.message);
+  }
+
+  return NextResponse.json({
+    success: true,
+    wamid,
+    message: inserted ?? null,
+    window,
+  });
+}

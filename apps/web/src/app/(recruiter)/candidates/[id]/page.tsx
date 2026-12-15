@@ -71,6 +71,7 @@ const ViewOfferLetterModal = dynamic(
   { ssr: false },
 );
 
+import { WhatsAppChatPanel } from "@/components/candidates/WhatsAppChatPanel";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { SectionCard } from "@/components/shared/SectionCard";
@@ -1338,6 +1339,19 @@ export default function CandidateProfilePage() {
           </div>
         </form>
       </SectionCard>
+
+      {candidate?.id && (
+        <SectionCard
+          title="WhatsApp Inbox"
+          subtitle="Two-way WhatsApp thread with this candidate. Free-form replies are enabled for 24 hours after the candidate replies."
+        >
+          <WhatsAppChatPanel
+            candidateId={candidate.id}
+            applicationId={application?.id ?? null}
+            candidatePhone={candidate?.phone}
+          />
+        </SectionCard>
+      )}
 
       <SectionCard
         title="Outreach history"

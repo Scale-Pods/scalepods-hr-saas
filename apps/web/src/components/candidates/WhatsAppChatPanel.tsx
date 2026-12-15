@@ -1,0 +1,325 @@
+"use client";
+
+import { formatDateTime } from "@scalepods/core";
+import {
+  AlertCircle,
+  Check,
+  CheckCheck,
+  Clock,
+  FileText,
+  Loader2,
+  MessageSquare,
+  RefreshCw,
+  Send,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { showErrorToast, showToast } from "@/components/shared/TierLimitToast";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { accessToken } from "@/lib/supabase/client";
+import { cn } from "@/lib/utils";
+
+interface WhatsAppThreadMessage {
+  id: string;
+  sent_at: string;
+  stage: string;
+  direction?: "outbound" | "inbound" | null;
+  message_type?: string | null;
+  delivery_state: string;
+  fallback_used: boolean;
+  message_body?: string | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+interface WhatsAppWindowInfo {
+  windowOpen: boolean;
+  lastInboundAt: string | null;
+  windowExpiresAt: string | null;
+  remainingMs: number;
+}
+
+interface WhatsAppThreadResponse {
+  candidate_id: string;
+  candidate_phone: string | null;
+  whatsapp_opt_in: boolean;
+  messages: WhatsAppThreadMessage[];
+  window: WhatsAppWindowInfo;
+  sender: {
+    is_fallback: boolean;
+    phone_number: string;
+    phone_number_id: string;
+  };
+}
+
+function formatRemaining(ms: number): string {
+  if (ms <= 0) return "0m";
+  const totalMinutes = Math.floor(ms / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) return `${hours}h ${minutes}m left`;
+  return `${minutes}m left`;
+}
+
+function DeliveryTicks({ state }: { state: string }) {
+  const s = state.toLowerCase();
+  if (s === "read") {
+    return <CheckCheck className="h-3.5 w-3.5 text-sky-400" aria-label="Read" />;
+  }
+  if (s === "delivered") {
+    return <CheckCheck className="h-3.5 w-3.5 text-muted-foreground" aria-label="Delivered" />;
+  }
+  if (s === "failed" || s === "bounced") {
+    return <AlertCircle className="h-3.5 w-3.5 text-destructive" aria-label="Failed" />;
+  }
+  return <Check className="h-3.5 w-3.5 text-muted-foreground" aria-label="Sent" />;
+}
+
+export function WhatsAppChatPanel({
+  candidateId,
+  applicationId,
+  candidatePhone,
+}: {
+  candidateId: string;
+  applicationId?: string | null;
+  candidatePhone?: string | null;
+}) {
+  const [thread, setThread] = useState<WhatsAppThreadResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [draft, setDraft] = useState("");
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const fetchThread = useCallback(async () => {
+    try {
+      const token = await accessToken();
+      const res = await fetch(`/api/candidates/${candidateId}/whatsapp/send`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as WhatsAppThreadResponse;
+      setThread(data);
+    } catch {
+      // keep existing state on transient network error
+    } finally {
+      setLoading(false);
+    }
+  }, [candidateId]);
+
+  useEffect(() => {
+    void fetchThread();
+  }, [fetchThread]);
+
+  const messageCount = thread?.messages.length ?? 0;
+
+  useEffect(() => {
+    if (messageCount > 0 && scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messageCount]);
+
+  const handleSend = async () => {
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    try {
+      const token = await accessToken();
+      const res = await fetch(`/api/candidates/${candidateId}/whatsapp/send`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          message: text,
+          application_id: applicationId ?? null,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        message?: WhatsAppThreadMessage;
+        window?: WhatsAppWindowInfo;
+      };
+      if (!res.ok) {
+        showErrorToast(json.error || "Failed to send WhatsApp reply");
+        return;
+      }
+      setDraft("");
+      if (json.message) {
+        setThread((prev) =>
+          prev
+            ? {
+                ...prev,
+                messages: [...prev.messages, json.message as WhatsAppThreadMessage],
+                window: json.window ?? prev.window,
+              }
+            : prev,
+        );
+      } else {
+        await fetchThread();
+      }
+      showToast("WhatsApp reply sent", { kind: "success" });
+    } catch {
+      showErrorToast("Network error sending WhatsApp message");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (!candidatePhone && (!thread || thread.messages.length === 0)) {
+    return (
+      <div className="rounded-xl border border-border/60 bg-muted/20 p-4 text-sm text-muted-foreground flex items-center gap-2">
+        <MessageSquare className="h-4 w-4 shrink-0" />
+        <span>No phone number on file for WhatsApp messaging.</span>
+      </div>
+    );
+  }
+
+  const messages = thread?.messages ?? [];
+  const windowOpen = thread?.window?.windowOpen ?? false;
+  const optOut = thread?.whatsapp_opt_in === false;
+
+  return (
+    <div className="space-y-3">
+      {/* Status bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {windowOpen ? (
+            <Badge
+              variant="secondary"
+              className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 gap-1"
+            >
+              <Clock className="h-3 w-3" />
+              24h reply window open · {formatRemaining(thread?.window?.remainingMs ?? 0)}
+            </Badge>
+          ) : (
+            <Badge variant="outline" className="text-muted-foreground gap-1">
+              <Clock className="h-3 w-3" />
+              24h reply window closed
+            </Badge>
+          )}
+          {thread?.sender && (
+            <span className="text-muted-foreground">
+              Line:{" "}
+              <span className="font-medium text-foreground">{thread.sender.phone_number}</span>
+              {thread.sender.is_fallback ? " (ScalePods fallback)" : " (Connected WABA)"}
+            </span>
+          )}
+          {optOut && (
+            <Badge variant="destructive" className="text-[11px]">
+              Candidate opted out
+            </Badge>
+          )}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 px-2 text-xs gap-1"
+          onClick={() => void fetchThread()}
+          disabled={loading}
+        >
+          <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
+          Refresh
+        </Button>
+      </div>
+
+      {/* Thread */}
+      <div
+        ref={scrollRef}
+        className="max-h-80 min-h-[140px] overflow-y-auto rounded-xl border border-border/60 bg-muted/15 p-3 space-y-2.5"
+      >
+        {loading && messages.length === 0 ? (
+          <div className="flex items-center justify-center py-8 text-xs text-muted-foreground gap-2">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading WhatsApp thread...
+          </div>
+        ) : messages.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-8 text-center text-xs text-muted-foreground">
+            <MessageSquare className="h-5 w-5 mb-1.5 opacity-60" />
+            <p>No WhatsApp messages yet.</p>
+            <p className="mt-0.5 opacity-80">
+              When the candidate replies to an invite or reminder, their messages appear here.
+            </p>
+          </div>
+        ) : (
+          messages.map((m) => {
+            const isInbound = m.direction === "inbound";
+            const attachment = m.metadata?.attachment as
+              | { filename?: string; path?: string }
+              | undefined;
+            const quickReply = m.metadata?.quick_reply_payload as string | undefined;
+
+            return (
+              <div
+                key={m.id}
+                className={cn("flex flex-col", isInbound ? "items-start" : "items-end")}
+              >
+                <div
+                  className={cn(
+                    "max-w-[82%] rounded-2xl px-3.5 py-2 text-sm shadow-xs border",
+                    isInbound
+                      ? "bg-card border-border/70 text-foreground rounded-tl-sm"
+                      : "bg-emerald-600/10 border-emerald-500/25 text-foreground rounded-tr-sm",
+                  )}
+                >
+                  {quickReply && (
+                    <div className="mb-1 text-[11px] font-medium text-primary">
+                      Quick reply: {quickReply}
+                    </div>
+                  )}
+                  <p className="whitespace-pre-wrap break-words leading-relaxed">
+                    {m.message_body || `[${m.message_type || "message"}]`}
+                  </p>
+                  {attachment?.filename && (
+                    <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md bg-muted/60 px-2 py-1 text-xs text-muted-foreground">
+                      <FileText className="h-3.5 w-3.5" />
+                      <span>{attachment.filename}</span>
+                    </div>
+                  )}
+                  <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] text-muted-foreground">
+                    <span>{formatDateTime(m.sent_at)}</span>
+                    {!isInbound && <DeliveryTicks state={m.delivery_state} />}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Composer */}
+      <div className="flex items-end gap-2">
+        <Textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void handleSend();
+            }
+          }}
+          placeholder={
+            optOut
+              ? "Candidate opted out of WhatsApp messages."
+              : windowOpen
+                ? "Write a WhatsApp reply... (Enter to send)"
+                : "24h window closed — waiting for candidate to reply on WhatsApp"
+          }
+          disabled={!windowOpen || optOut || sending}
+          rows={2}
+          className="min-h-[44px] resize-none rounded-xl text-sm"
+        />
+        <Button
+          type="button"
+          onClick={() => void handleSend()}
+          disabled={!windowOpen || optOut || sending || !draft.trim()}
+          className="h-11 px-4 rounded-xl gap-1.5 shrink-0"
+        >
+          {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+          Send
+        </Button>
+      </div>
+    </div>
+  );
+}

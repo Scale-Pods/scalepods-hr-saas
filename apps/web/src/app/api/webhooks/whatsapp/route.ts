@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
+import { processInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
 import type {
   WhatsAppTemplateStatus,
   WhatsAppTemplateStatusRecord,
@@ -269,6 +270,36 @@ export async function POST(req: NextRequest) {
                 }
               }
             }
+          }
+        }
+
+        // 2. Process Inbound Messages (candidate replies, quick-reply buttons, documents)
+        if (Array.isArray(val.messages)) {
+          const metaObj =
+            val.metadata && typeof val.metadata === "object"
+              ? (val.metadata as Record<string, unknown>)
+              : {};
+          const phoneNumberId = String(metaObj.phone_number_id || "").trim();
+          const contacts = Array.isArray(val.contacts)
+            ? (val.contacts as Array<Record<string, unknown>>)
+            : [];
+          const contactName =
+            contacts[0]?.profile &&
+            typeof contacts[0].profile === "object" &&
+            (contacts[0].profile as Record<string, unknown>).name
+              ? String((contacts[0].profile as Record<string, unknown>).name)
+              : undefined;
+
+          for (const msgObj of val.messages as Array<Record<string, unknown>>) {
+            const result = await processInboundWhatsAppMessage(supabaseAdmin, {
+              phoneNumberId,
+              message: msgObj,
+              contactName,
+            });
+            console.log(
+              `[api/webhooks/whatsapp] Inbound message result (${phoneNumberId || "unknown"}):`,
+              JSON.stringify(result),
+            );
           }
         }
       }

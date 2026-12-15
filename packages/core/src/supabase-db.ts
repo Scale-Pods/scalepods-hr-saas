@@ -618,6 +618,9 @@ export type Database = {
           message_body?: string | null;
           provider_message_id?: string | null;
           recipient?: string | null;
+          direction?: "outbound" | "inbound" | null;
+          message_type?: string | null;
+          reply_to_wamid?: string | null;
           metadata?: Record<string, unknown> | null;
         };
         Insert: {
@@ -635,6 +638,9 @@ export type Database = {
           message_body?: string | null;
           provider_message_id?: string | null;
           recipient?: string | null;
+          direction?: "outbound" | "inbound" | null;
+          message_type?: string | null;
+          reply_to_wamid?: string | null;
           metadata?: Record<string, unknown> | null;
         };
         Update: Partial<Database["public"]["Tables"]["outreach_log"]["Insert"]>;
