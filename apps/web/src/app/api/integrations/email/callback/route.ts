@@ -1,6 +1,8 @@
+import { canUseCustomIntegration } from "@scalepods/core";
 import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
+import { getAccountTier } from "@/lib/channel-integrations";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +31,11 @@ export async function GET(req: NextRequest) {
 
   if (!accountId) {
     return NextResponse.redirect(`${origin}/settings?tab=integrations&email=invalid_state`);
+  }
+
+  const tier = await getAccountTier(accountId);
+  if (!canUseCustomIntegration(tier, "email")) {
+    return NextResponse.redirect(`${origin}/settings?tab=integrations&email=upgrade_required`);
   }
 
   const clientId =

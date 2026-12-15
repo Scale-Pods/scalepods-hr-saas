@@ -1,5 +1,6 @@
 "use client";
 
+import { canUseCustomIntegration, type Tier } from "@scalepods/core";
 import {
   CheckCircle2,
   ChevronDown,
@@ -8,6 +9,7 @@ import {
   ExternalLink,
   HelpCircle,
   Loader2,
+  Lock,
   Mail,
   MessageSquare,
   Phone,
@@ -16,6 +18,7 @@ import {
   RefreshCw,
   Unlink,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DialnexaTelephonySettings } from "@/components/settings/DialnexaTelephonySettings";
@@ -46,10 +49,15 @@ declare global {
 export function ChannelIntegrationsManager({
   accountId: _accountId,
   accessToken,
+  tier = "free",
 }: {
   accountId?: string;
   accessToken?: string;
+  tier?: Tier;
 }) {
+  const canConnectEmail = canUseCustomIntegration(tier, "email");
+  const canConnectWhatsApp = canUseCustomIntegration(tier, "whatsapp");
+  const canConnectVoice = canUseCustomIntegration(tier, "voice");
   const [loading, setLoading] = useState(true);
   const [connectingEmail, setConnectingEmail] = useState(false);
   const [disconnectingEmail, setDisconnectingEmail] = useState(false);
@@ -84,16 +92,17 @@ export function ChannelIntegrationsManager({
   const guideStep = useGuideStep();
 
   useEffect(() => {
+    if (!canConnectVoice) return;
     if (guideStep === "setup-1" || guideStep === "setup-2" || guideStep === "setup-3") {
       setShowVoiceSetup(true);
       setTimeout(() => {
         voiceSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 150);
     }
-  }, [guideStep]);
+  }, [guideStep, canConnectVoice]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (!canConnectVoice || typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("section") === "voice-agents" || window.location.hash === "#voice-agents") {
       setShowVoiceSetup(true);
@@ -101,7 +110,7 @@ export function ChannelIntegrationsManager({
         voiceSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 200);
     }
-  }, []);
+  }, [canConnectVoice]);
   const [metaConfig, setMetaConfig] = useState<{
     app_id?: string;
     config_id?: string;
@@ -149,6 +158,7 @@ export function ChannelIntegrationsManager({
 
   // Load Meta App Config & Facebook JS SDK
   useEffect(() => {
+    if (!canConnectWhatsApp) return;
     async function fetchMetaConfig() {
       try {
         const res = await fetch("/api/integrations/whatsapp/config");
@@ -159,7 +169,7 @@ export function ChannelIntegrationsManager({
       } catch {}
     }
     void fetchMetaConfig();
-  }, []);
+  }, [canConnectWhatsApp]);
 
   useEffect(() => {
     if (!metaConfig?.app_id || typeof window === "undefined") return;
@@ -575,9 +585,15 @@ export function ChannelIntegrationsManager({
                     ScalePods Fallback
                   </Badge>
                 )}
+                {!canConnectEmail && (
+                  <Badge variant="secondary" className="gap-1 text-[11px]">
+                    <Lock className="h-2.5 w-2.5" />
+                    Basic+ Plan
+                  </Badge>
+                )}
               </div>
               <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-                {integrations.email.connected ? (
+                {integrations.email.connected && canConnectEmail ? (
                   <>
                     Sending all candidate invites, reminders, and offer letters directly from{" "}
                     <strong className="text-foreground">{integrations.email.sender_email}</strong>.
@@ -587,8 +603,10 @@ export function ChannelIntegrationsManager({
                   <>
                     Currently sending via{" "}
                     <strong className="text-foreground">{integrations.fallbacks.email}</strong> with
-                    your account email set as the <code>Reply-To</code> header. Connect your Google
-                    account to send directly from your personal or work email.
+                    your account email set as the <code>Reply-To</code> header.{" "}
+                    {canConnectEmail
+                      ? "Connect your Google account to send directly from your personal or work email."
+                      : "Upgrade to the Basic plan or higher to connect your own Google email."}
                   </>
                 )}
               </p>
@@ -610,6 +628,13 @@ export function ChannelIntegrationsManager({
                   <Unlink className="h-3.5 w-3.5" />
                 )}
                 <span>Disconnect</span>
+              </Button>
+            ) : !canConnectEmail ? (
+              <Button asChild size="sm" variant="outline" className="h-8 gap-1.5 text-xs">
+                <Link href="/billing?upgrade=basic">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Upgrade to Basic</span>
+                </Link>
               </Button>
             ) : (
               <Button
@@ -651,9 +676,15 @@ export function ChannelIntegrationsManager({
                     ScalePods Fallback
                   </Badge>
                 )}
+                {!canConnectWhatsApp && (
+                  <Badge variant="secondary" className="gap-1 text-[11px]">
+                    <Lock className="h-2.5 w-2.5" />
+                    Growth+ Plan
+                  </Badge>
+                )}
               </div>
               <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-                {integrations.whatsapp.connected ? (
+                {integrations.whatsapp.connected && canConnectWhatsApp ? (
                   <>
                     Sending official candidate outreach, reminders, and links from your company
                     number{" "}
@@ -666,8 +697,10 @@ export function ChannelIntegrationsManager({
                   <>
                     Currently sending automated notifications through the ScalePods managed line (
                     <strong className="text-foreground">{integrations.fallbacks.whatsapp}</strong>
-                    ). Connect your WhatsApp Business number via Meta Embedded Signup to use your
-                    company line.
+                    ).{" "}
+                    {canConnectWhatsApp
+                      ? "Connect your WhatsApp Business number via Meta Embedded Signup to use your company line."
+                      : "Upgrade to Growth or Enterprise to connect your own WhatsApp Business number."}
                   </>
                 )}
               </p>
@@ -690,6 +723,13 @@ export function ChannelIntegrationsManager({
                 )}
                 <span>Disconnect</span>
               </Button>
+            ) : !canConnectWhatsApp ? (
+              <Button asChild size="sm" variant="outline" className="h-8 gap-1.5 text-xs">
+                <Link href="/billing?upgrade=growth">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Upgrade to Growth</span>
+                </Link>
+              </Button>
             ) : (
               <Button
                 size="sm"
@@ -709,7 +749,7 @@ export function ChannelIntegrationsManager({
           </div>
         </div>
 
-        {integrations.whatsapp.connected && (
+        {integrations.whatsapp.connected && canConnectWhatsApp && (
           <div className="mt-3 pt-3 border-t border-border/50 space-y-3">
             {/* WABA Payment & Billing Setup */}
             <div className="rounded-lg border border-border/50 bg-background/40 p-2.5 space-y-2">
@@ -1162,7 +1202,7 @@ export function ChannelIntegrationsManager({
                 <h4 className="text-sm font-semibold text-foreground">
                   AI Voice Calling (DialNexa)
                 </h4>
-                {voiceStatus.connected ? (
+                {voiceStatus.connected && canConnectVoice ? (
                   <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30 gap-1 text-[11px] font-medium">
                     <CheckCircle2 className="h-3 w-3" />
                     Connected
@@ -1172,9 +1212,15 @@ export function ChannelIntegrationsManager({
                     Not Connected
                   </Badge>
                 )}
+                {!canConnectVoice && (
+                  <Badge variant="secondary" className="gap-1 text-[11px]">
+                    <Lock className="h-2.5 w-2.5" />
+                    Growth+ Plan
+                  </Badge>
+                )}
               </div>
               <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-                {voiceStatus.connected ? (
+                {voiceStatus.connected && canConnectVoice ? (
                   <>
                     Your DialNexa account is connected ({voiceStatus.numbersCount} phone{" "}
                     {voiceStatus.numbersCount === 1 ? "number" : "numbers"}
@@ -1186,10 +1232,15 @@ export function ChannelIntegrationsManager({
                     ). Create &amp; customize voice agents here and pick one during campaign
                     creation.
                   </>
-                ) : (
+                ) : canConnectVoice ? (
                   <>
                     Connect your DialNexa account to manage phone numbers and create customized AI
                     voice screening agents.
+                  </>
+                ) : (
+                  <>
+                    Upgrade to Growth or Enterprise to connect your own DialNexa account, phone
+                    numbers, and custom AI voice agents.
                   </>
                 )}
               </p>
@@ -1197,24 +1248,35 @@ export function ChannelIntegrationsManager({
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
-            <VoiceSetupGuideButton />
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5 text-xs"
-              onClick={() => setShowVoiceSetup((prev) => !prev)}
-            >
-              {showVoiceSetup
-                ? "Hide Setup"
-                : voiceStatus.connected
-                  ? "Manage Agents & Numbers"
-                  : "Connect DialNexa"}
-            </Button>
+            {canConnectVoice ? (
+              <>
+                <VoiceSetupGuideButton />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => setShowVoiceSetup((prev) => !prev)}
+                >
+                  {showVoiceSetup
+                    ? "Hide Setup"
+                    : voiceStatus.connected
+                      ? "Manage Agents & Numbers"
+                      : "Connect DialNexa"}
+                </Button>
+              </>
+            ) : (
+              <Button asChild size="sm" variant="outline" className="h-8 gap-1.5 text-xs">
+                <Link href="/billing?upgrade=growth">
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Upgrade to Growth</span>
+                </Link>
+              </Button>
+            )}
           </div>
         </div>
 
-        {showVoiceSetup && (
+        {showVoiceSetup && canConnectVoice && (
           <div className="border-t border-border/50 pt-4">
             <DialnexaTelephonySettings
               accessToken={accessToken}

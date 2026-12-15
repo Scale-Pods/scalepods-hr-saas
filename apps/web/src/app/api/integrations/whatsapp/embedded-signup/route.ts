@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getEnv } from "@/env";
+import { requireIntegrationTier } from "@/lib/channel-integrations";
 import { supabaseServer } from "@/lib/supabase/server";
 import { fetchWabaPaymentStatus, type WabaPaymentStatus } from "@/lib/whatsapp-payment";
 import {
@@ -43,6 +44,11 @@ export async function POST(req: NextRequest) {
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const tierError = await requireIntegrationTier(user.id, "whatsapp");
+  if (tierError) {
+    return tierError;
   }
 
   const body = await req.json().catch(() => null);

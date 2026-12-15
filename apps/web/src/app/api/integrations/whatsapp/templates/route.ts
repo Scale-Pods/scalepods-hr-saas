@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
+import { requireIntegrationTier } from "@/lib/channel-integrations";
 import { supabaseServer } from "@/lib/supabase/server";
 import {
   createCustomWhatsAppTemplate,
@@ -66,6 +67,11 @@ async function syncTemplates(req: NextRequest, mode: "fetch" | "provision") {
   const user = await authenticateRequest(req);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const tierError = await requireIntegrationTier(user.id, "whatsapp");
+  if (tierError) {
+    return tierError;
   }
 
   const { adminClient, row, error: fetchErr } = await getActiveWhatsAppRow(user.id);
@@ -148,6 +154,11 @@ export async function POST(req: NextRequest) {
   const user = await authenticateRequest(req);
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const tierError = await requireIntegrationTier(user.id, "whatsapp");
+  if (tierError) {
+    return tierError;
   }
 
   const { adminClient, row, error: fetchErr } = await getActiveWhatsAppRow(user.id);

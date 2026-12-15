@@ -245,4 +245,24 @@ describe("Multi-Tier Comprehensive Matrix Testing", () => {
       expect(entInterview).toBeNull();
     });
   });
+
+  describe("Channel Integration Entitlements across Tiers", () => {
+    it("restricts custom email integration to Basic+ and WhatsApp/Voice (DialNexa) to Growth+", () => {
+      expect(TIER_LIMITS.free.customEmailIntegration).toBe(false);
+      expect(TIER_LIMITS.free.customWhatsAppIntegration).toBe(false);
+      expect(TIER_LIMITS.free.customVoiceIntegration).toBe(false);
+
+      expect(TIER_LIMITS.basic.customEmailIntegration).toBe(true);
+      expect(TIER_LIMITS.basic.customWhatsAppIntegration).toBe(false);
+      expect(TIER_LIMITS.basic.customVoiceIntegration).toBe(false);
+
+      expect(TIER_LIMITS.growth.customEmailIntegration).toBe(true);
+      expect(TIER_LIMITS.growth.customWhatsAppIntegration).toBe(true);
+      expect(TIER_LIMITS.growth.customVoiceIntegration).toBe(true);
+
+      expect(TIER_LIMITS.enterprise.customEmailIntegration).toBe(true);
+      expect(TIER_LIMITS.enterprise.customWhatsAppIntegration).toBe(true);
+      expect(TIER_LIMITS.enterprise.customVoiceIntegration).toBe(true);
+    });
+  });
 });

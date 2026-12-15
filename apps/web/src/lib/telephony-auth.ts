@@ -1,6 +1,7 @@
 import { createClient, type User } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { getEnv } from "@/env";
+import { requireIntegrationTier } from "@/lib/channel-integrations";
 import { callN8nGateway } from "@/lib/n8n-gateway";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -15,6 +16,7 @@ export interface TelephonyAuthContext {
  */
 export async function resolveTelephonyAuth(
   req: Request,
+  options?: { allowBelowGrowth?: boolean },
 ): Promise<{ auth: TelephonyAuthContext } | { errorResponse: NextResponse }> {
   let token = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || "";
   let user: User | null = null;
@@ -41,6 +43,13 @@ export async function resolveTelephonyAuth(
     return {
       errorResponse: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
     };
+  }
+
+  if (!options?.allowBelowGrowth) {
+    const tierError = await requireIntegrationTier(user.id, "voice");
+    if (tierError) {
+      return { errorResponse: tierError };
+    }
   }
 
   return { auth: { user, accessToken: token } };

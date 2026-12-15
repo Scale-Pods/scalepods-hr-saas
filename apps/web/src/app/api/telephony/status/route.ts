@@ -1,4 +1,6 @@
+import { canUseCustomIntegration } from "@scalepods/core";
 import { NextResponse } from "next/server";
+import { getAccountTier } from "@/lib/channel-integrations";
 import { supabaseServer } from "@/lib/supabase/server";
 import { resolveTelephonyAuth } from "@/lib/telephony-auth";
 
@@ -6,13 +8,25 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
-    const authResult = await resolveTelephonyAuth(req);
+    const authResult = await resolveTelephonyAuth(req, { allowBelowGrowth: true });
     if ("errorResponse" in authResult) {
       return authResult.errorResponse;
     }
 
-    const supabase = await supabaseServer();
     const accountId = authResult.auth.user.id;
+    const tier = await getAccountTier(accountId);
+    if (!canUseCustomIntegration(tier, "voice")) {
+      return NextResponse.json({
+        connected: false,
+        eligible: false,
+        current_tier: tier,
+        required_tier: "growth",
+        connection: null,
+        phone_numbers: [],
+      });
+    }
+
+    const supabase = await supabaseServer();
 
     const [{ data: connection, error: connErr }, { data: numbers, error: numErr }] =
       await Promise.all([

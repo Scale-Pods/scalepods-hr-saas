@@ -831,7 +831,11 @@ function SettingsPageInner() {
         title="Channel Identities & Integrations"
         subtitle="Manage your sending email (Google OAuth2), WhatsApp Business number, and DialNexa AI voice account & phone numbers, with automatic ScalePods platform fallbacks."
       >
-        <ChannelIntegrationsManager accountId={account?.id} accessToken={session?.access_token} />
+        <ChannelIntegrationsManager
+          accountId={account?.id}
+          accessToken={session?.access_token}
+          tier={tier}
+        />
       </SectionCard>
 
       {/* Remove Teammate Confirmation Dialog */}

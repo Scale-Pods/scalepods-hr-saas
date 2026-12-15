@@ -33,6 +33,10 @@ export interface TierLimits {
   retentionDays: number;
   /** Custom sending identity (domain / WhatsApp number) */
   customIdentity: boolean;
+  /** Channel integration entitlements (own email, own WhatsApp, own DialNexa voice) */
+  customEmailIntegration: boolean;
+  customWhatsAppIntegration: boolean;
+  customVoiceIntegration: boolean;
   /**
    * What happens when a numeric allowance is exceeded (PATCH 3).
    * 'hard_stop' blocks (UI disables + server 403); 'metered' lets the action
@@ -57,6 +61,9 @@ export const TIER_LIMITS: Record<Tier, TierLimits> = {
     assignment: false,
     retentionDays: 7,
     customIdentity: false,
+    customEmailIntegration: false,
+    customWhatsAppIntegration: false,
+    customVoiceIntegration: false,
     overageBehavior: "hard_stop",
   },
   basic: {
@@ -73,6 +80,9 @@ export const TIER_LIMITS: Record<Tier, TierLimits> = {
     assignment: false,
     retentionDays: 90,
     customIdentity: false,
+    customEmailIntegration: true,
+    customWhatsAppIntegration: false,
+    customVoiceIntegration: false,
     overageBehavior: "hard_stop",
   },
   growth: {
@@ -89,6 +99,9 @@ export const TIER_LIMITS: Record<Tier, TierLimits> = {
     assignment: true,
     retentionDays: 365,
     customIdentity: true,
+    customEmailIntegration: true,
+    customWhatsAppIntegration: true,
+    customVoiceIntegration: true,
     overageBehavior: "metered",
   },
   enterprise: {
@@ -105,6 +118,9 @@ export const TIER_LIMITS: Record<Tier, TierLimits> = {
     assignment: true,
     retentionDays: 365,
     customIdentity: true,
+    customEmailIntegration: true,
+    customWhatsAppIntegration: true,
+    customVoiceIntegration: true,
     overageBehavior: "hard_stop",
   },
 };
@@ -114,6 +130,18 @@ export const TIER_ORDER: Tier[] = ["free", "basic", "growth", "enterprise"];
 
 export function tierAtLeast(tier: Tier, minimum: Tier): boolean {
   return TIER_ORDER.indexOf(tier) >= TIER_ORDER.indexOf(minimum);
+}
+
+export type IntegrationChannel = "email" | "whatsapp" | "voice";
+
+export const INTEGRATION_MIN_TIER: Record<IntegrationChannel, Tier> = {
+  email: "basic",
+  whatsapp: "growth",
+  voice: "growth",
+};
+
+export function canUseCustomIntegration(tier: Tier, channel: IntegrationChannel): boolean {
+  return tierAtLeast(tier, INTEGRATION_MIN_TIER[channel]);
 }
 
 export function tierFor(tier: Tier): TierLimits {

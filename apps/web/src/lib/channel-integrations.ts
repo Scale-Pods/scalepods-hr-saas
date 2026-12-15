@@ -1,4 +1,12 @@
+import {
+  canUseCustomIntegration,
+  INTEGRATION_MIN_TIER,
+  type IntegrationChannel,
+  TIER_LIMITS,
+  type Tier,
+} from "@scalepods/core";
 import { createClient } from "@supabase/supabase-js";
+import { NextResponse } from "next/server";
 import { getEnv } from "@/env";
 import type { WabaPaymentStatus } from "@/lib/whatsapp-payment";
 import {
@@ -66,6 +74,51 @@ function getAdminClient() {
   });
 }
 
+const VALID_TIERS = new Set<Tier>(["free", "basic", "growth", "enterprise"]);
+
+/**
+ * Fetches the account's current subscription tier (defaults to "free").
+ */
+export async function getAccountTier(accountId: string): Promise<Tier> {
+  const admin = getAdminClient();
+  const { data } = await admin.from("accounts").select("tier").eq("id", accountId).maybeSingle();
+  const raw = (data?.tier || "free").toLowerCase() as Tier;
+  return VALID_TIERS.has(raw) ? raw : "free";
+}
+
+const CHANNEL_LABELS: Record<IntegrationChannel, string> = {
+  email: "Custom Email Integration",
+  whatsapp: "WhatsApp Business Integration",
+  voice: "Voice (DialNexa) Custom Number Integration",
+};
+
+/**
+ * Server-side tier guard for custom channel integrations.
+ * Returns null if allowed, or a 403 NextResponse if the account's plan is below the required tier.
+ */
+export async function requireIntegrationTier(
+  accountId: string,
+  channel: IntegrationChannel,
+): Promise<NextResponse | null> {
+  const currentTier = await getAccountTier(accountId);
+  if (canUseCustomIntegration(currentTier, channel)) {
+    return null;
+  }
+
+  const requiredTier = INTEGRATION_MIN_TIER[channel];
+  const requiredLabel = TIER_LIMITS[requiredTier].label;
+  return NextResponse.json(
+    {
+      error: `${CHANNEL_LABELS[channel]} requires the ${requiredLabel} plan or higher.`,
+      reason: "integration_tier_restricted",
+      channel,
+      current_tier: currentTier,
+      required_tier: requiredTier,
+    },
+    { status: 403 },
+  );
+}
+
 /**
  * Resolves the outbound email sender for a given account.
  * If the recruiter has connected their Google/Outlook account via OAuth2,
@@ -77,6 +130,19 @@ export async function resolveAccountEmailSender(
   recruiterSignupEmail?: string,
   companyName?: string,
 ): Promise<ChannelSenderInfo> {
+  const tier = await getAccountTier(accountId);
+  if (!canUseCustomIntegration(tier, "email")) {
+    return {
+      channel: "email",
+      is_fallback: true,
+      provider: "scalepods_fallback",
+      sender_email: PLATFORM_FALLBACK_EMAIL,
+      sender_name: `${companyName || "ScalePods"} via ScalePods`,
+      reply_to: recruiterSignupEmail || PLATFORM_FALLBACK_EMAIL,
+      fallback_reason: "plan_tier_restricted",
+    };
+  }
+
   const admin = getAdminClient();
 
   const { data: row } = await admin
@@ -145,6 +211,18 @@ export async function resolveAccountWhatsAppSender(
   accountId: string,
   templateName?: string,
 ): Promise<ChannelSenderInfo> {
+  const tier = await getAccountTier(accountId);
+  if (!canUseCustomIntegration(tier, "whatsapp")) {
+    return {
+      channel: "whatsapp",
+      is_fallback: true,
+      provider: "platform_fallback",
+      fallback_reason: "plan_tier_restricted",
+      phone_number: PLATFORM_FALLBACK_WHATSAPP_NUMBER,
+      phone_number_id: PLATFORM_FALLBACK_WHATSAPP_PHONE_ID,
+    };
+  }
+
   const admin = getAdminClient();
 
   const { data: row } = await admin
