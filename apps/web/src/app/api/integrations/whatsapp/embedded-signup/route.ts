@@ -3,6 +3,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getEnv } from "@/env";
 import { supabaseServer } from "@/lib/supabase/server";
+import { fetchWabaPaymentStatus, type WabaPaymentStatus } from "@/lib/whatsapp-payment";
 import {
   provisionWhatsAppTemplates,
   type WhatsAppTemplateStatusRecord,
@@ -195,6 +196,25 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // 5b. Check initial WABA payment/billing configuration (best-effort)
+  let paymentStatus: WabaPaymentStatus | undefined;
+  if (resolvedWabaId && accessToken) {
+    try {
+      const checkedPayment = await fetchWabaPaymentStatus({
+        wabaId: resolvedWabaId,
+        accessToken,
+      });
+      if (!checkedPayment.error) {
+        paymentStatus = checkedPayment;
+      }
+    } catch (err) {
+      console.warn(
+        "[api/integrations/whatsapp/embedded-signup] Payment config check warning:",
+        err,
+      );
+    }
+  }
+
   // Fallback defaults if client passes verified number info directly
   if (!displayPhoneNumber && clientPhoneId) {
     displayPhoneNumber = `WABA Phone (${clientPhoneId.slice(-6)})`;
@@ -224,6 +244,7 @@ export async function POST(req: NextRequest) {
       connected_at_timestamp: Date.now(),
       ...(templatesMap ? { templates: templatesMap } : {}),
       ...(templatesSyncedAt ? { templates_synced_at: templatesSyncedAt } : {}),
+      ...(paymentStatus ? { payment: paymentStatus } : {}),
     },
     updated_at: new Date().toISOString(),
   };
@@ -244,5 +265,6 @@ export async function POST(req: NextRequest) {
     phone_number_id: resolvedPhoneNumberId,
     waba_id: resolvedWabaId,
     templates_summary: templatesSummary || null,
+    payment: paymentStatus || null,
   });
 }

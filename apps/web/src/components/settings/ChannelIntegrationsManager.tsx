@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  CreditCard,
   ExternalLink,
   HelpCircle,
   Loader2,
@@ -23,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { VoiceSetupGuideButton } from "@/components/voice/guide/voice-guide";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
 import { useGuideStep } from "@/lib/voice/setup/bus";
+import { META_BILLING_HUB_URL } from "@/lib/whatsapp-payment";
 import { extractTemplateVariableCount } from "@/lib/whatsapp-templates";
 
 declare global {
@@ -55,6 +57,8 @@ export function ChannelIntegrationsManager({
   const [disconnectingWhatsApp, setDisconnectingWhatsApp] = useState(false);
   const [syncingTemplates, setSyncingTemplates] = useState(false);
   const [refreshingTemplates, setRefreshingTemplates] = useState(false);
+  const [verifyingPayment, setVerifyingPayment] = useState(false);
+  const [showPaymentDetails, setShowPaymentDetails] = useState(false);
   const [showTemplateList, setShowTemplateList] = useState(false);
   const [showCreateTemplate, setShowCreateTemplate] = useState(false);
   const [creatingTemplate, setCreatingTemplate] = useState(false);
@@ -455,6 +459,44 @@ export function ChannelIntegrationsManager({
     }
   };
 
+  const handleVerifyWhatsAppPayment = async () => {
+    setVerifyingPayment(true);
+    try {
+      const res = await fetch("/api/integrations/whatsapp/payment", {
+        method: "GET",
+        headers: {
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to verify WhatsApp payment setup.");
+      }
+
+      if (data.payment) {
+        setIntegrations((prev) => ({
+          ...prev,
+          whatsapp: {
+            ...prev.whatsapp,
+            payment: data.payment,
+          },
+        }));
+      }
+
+      if (data.payment?.has_payment_method) {
+        toast.success("WhatsApp payment method verified on your WABA!");
+      } else {
+        toast.info(
+          "No payment method found on this WABA yet. Add one in Meta Billing Hub and verify again.",
+        );
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to verify WhatsApp payment setup.");
+    } finally {
+      setVerifyingPayment(false);
+    }
+  };
+
   const handleCreateCustomTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreatingTemplate(true);
@@ -668,7 +710,163 @@ export function ChannelIntegrationsManager({
         </div>
 
         {integrations.whatsapp.connected && (
-          <div className="mt-3 pt-3 border-t border-border/50 space-y-2.5">
+          <div className="mt-3 pt-3 border-t border-border/50 space-y-3">
+            {/* WABA Payment & Billing Setup */}
+            <div className="rounded-lg border border-border/50 bg-background/40 p-2.5 space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <CreditCard className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="font-medium text-foreground">WABA Payment &amp; Billing:</span>
+                  {integrations.whatsapp.payment?.has_payment_method ? (
+                    <Badge
+                      variant="outline"
+                      className="border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[11px]"
+                    >
+                      Payment Method Active
+                    </Badge>
+                  ) : integrations.whatsapp.payment ? (
+                    <Badge
+                      variant="outline"
+                      className="border-amber-500/30 bg-amber-500/10 text-amber-500 text-[11px]"
+                    >
+                      No Payment Method
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-muted-foreground text-[11px]">
+                      Not Verified
+                    </Badge>
+                  )}
+                  {integrations.whatsapp.payment?.primary_funding_id && (
+                    <span className="text-[11px] font-mono text-muted-foreground">
+                      Funding ID: {integrations.whatsapp.payment.primary_funding_id}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button asChild variant="outline" size="sm" className="h-7 px-2.5 text-xs gap-1">
+                    <a href={META_BILLING_HUB_URL} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-3 w-3" />
+                      <span>
+                        {integrations.whatsapp.payment?.has_payment_method
+                          ? "Meta Billing Hub"
+                          : "Add Payment Method"}
+                      </span>
+                    </a>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                    onClick={handleVerifyWhatsAppPayment}
+                    disabled={verifyingPayment}
+                  >
+                    <RefreshCw className={`h-3 w-3 ${verifyingPayment ? "animate-spin" : ""}`} />
+                    <span>Verify Setup</span>
+                  </Button>
+                  {integrations.whatsapp.payment &&
+                    (integrations.whatsapp.payment.primary_funding_id ||
+                      integrations.whatsapp.payment.payment_configuration ||
+                      integrations.whatsapp.payment.payment_configurations.length > 0) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs gap-1 text-muted-foreground"
+                        onClick={() => setShowPaymentDetails((v) => !v)}
+                      >
+                        <span>{showPaymentDetails ? "Hide" : "Details"}</span>
+                        {showPaymentDetails ? (
+                          <ChevronUp className="h-3 w-3" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3" />
+                        )}
+                      </Button>
+                    )}
+                </div>
+              </div>
+
+              {!integrations.whatsapp.payment?.has_payment_method && (
+                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                  Select your business and WhatsApp Account (WABA ID:{" "}
+                  <span className="font-mono text-foreground">{integrations.whatsapp.waba_id}</span>
+                  ) in Meta Billing Hub to add a payment method manually, then click{" "}
+                  <strong className="text-foreground">Verify Setup</strong>.
+                </p>
+              )}
+
+              {showPaymentDetails && integrations.whatsapp.payment && (
+                <div className="rounded-md border border-border/50 bg-background/60 p-2 text-[11px] space-y-1.5">
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+                    {integrations.whatsapp.payment.waba_name && (
+                      <span>
+                        WABA Name:{" "}
+                        <strong className="text-foreground">
+                          {integrations.whatsapp.payment.waba_name}
+                        </strong>
+                      </span>
+                    )}
+                    {integrations.whatsapp.payment.primary_funding_id && (
+                      <span>
+                        Primary Funding ID:{" "}
+                        <code className="text-foreground">
+                          {integrations.whatsapp.payment.primary_funding_id}
+                        </code>
+                      </span>
+                    )}
+                    <span>
+                      Configurations:{" "}
+                      <strong className="text-foreground">
+                        {integrations.whatsapp.payment.payment_configurations.length}
+                      </strong>
+                    </span>
+                  </div>
+                  {integrations.whatsapp.payment.payment_configuration && (
+                    <div className="text-muted-foreground">
+                      Payment Configuration:{" "}
+                      <code className="text-foreground">
+                        {typeof integrations.whatsapp.payment.payment_configuration === "string"
+                          ? integrations.whatsapp.payment.payment_configuration
+                          : JSON.stringify(integrations.whatsapp.payment.payment_configuration)}
+                      </code>
+                    </div>
+                  )}
+                  {integrations.whatsapp.payment.payment_configurations.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                      {integrations.whatsapp.payment.payment_configurations.map((cfg) => (
+                        <div
+                          key={
+                            cfg.configuration_name ||
+                            cfg.provider_mid ||
+                            cfg.provider_name ||
+                            JSON.stringify(cfg)
+                          }
+                          className="rounded border border-border/40 bg-background/70 px-2 py-1 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium text-foreground truncate">
+                              {cfg.configuration_name || cfg.provider_name || "Payment Config"}
+                            </div>
+                            {cfg.provider_mid && (
+                              <div className="text-[10px] font-mono text-muted-foreground truncate">
+                                MID: {cfg.provider_mid}
+                              </div>
+                            )}
+                          </div>
+                          {cfg.status && (
+                            <Badge variant="outline" className="text-[10px] shrink-0">
+                              {cfg.status}
+                            </Badge>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-medium text-foreground">Meta Message Templates:</span>

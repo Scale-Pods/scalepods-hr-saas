@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { getEnv } from "@/env";
+import type { WabaPaymentStatus } from "@/lib/whatsapp-payment";
 import {
   SCALEPODS_WHATSAPP_TEMPLATES,
   summarizeWhatsAppTemplates,
@@ -40,6 +41,7 @@ export interface AccountChannelIntegrationsSummary {
     templates_synced_at?: string;
     templates_summary?: WhatsAppTemplatesSummary;
     templates?: WhatsAppTemplateStatusRecord[];
+    payment?: WabaPaymentStatus;
   };
   fallbacks: {
     email: string;
@@ -211,6 +213,7 @@ export async function getAccountIntegrationsSummary(
   const waMeta = (waRow?.metadata || {}) as {
     templates?: Record<string, WhatsAppTemplateStatusRecord>;
     templates_synced_at?: string;
+    payment?: WabaPaymentStatus;
   };
   const waTemplatesMap = waMeta.templates;
   const defaultNames = new Set(SCALEPODS_WHATSAPP_TEMPLATES.map((d) => d.name));
@@ -254,6 +257,7 @@ export async function getAccountIntegrationsSummary(
         ? summarizeWhatsAppTemplates(waTemplatesMap)
         : undefined,
       templates: waTemplatesList,
+      payment: waMeta.payment,
     },
     fallbacks: {
       email: PLATFORM_FALLBACK_EMAIL,
