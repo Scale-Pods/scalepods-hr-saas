@@ -65,42 +65,61 @@ async function getAuthenticatedContext(req: NextRequest): Promise<{
   return null;
 }
 
-async function resolveCandidateForAccount(
+async function resolveCandidateForUser(
   admin: SupabaseClient,
-  accountId: string,
+  user: User,
   candidateOrAppId: string,
 ): Promise<{
-  id: string;
-  name: string | null;
-  phone: string | null;
-  whatsapp_opt_in: boolean | null;
-} | null> {
-  const { data: cand } = await admin
+  candidate: {
+    id: string;
+    account_id: string;
+    name: string | null;
+    phone: string | null;
+    whatsapp_opt_in: boolean | null;
+  } | null;
+  forbidden: boolean;
+}> {
+  let { data: cand } = await admin
     .from("candidates")
-    .select("id, name, phone, whatsapp_opt_in")
+    .select("id, account_id, name, phone, whatsapp_opt_in")
     .eq("id", candidateOrAppId)
-    .eq("account_id", accountId)
     .maybeSingle();
 
-  if (cand) return cand;
+  if (!cand) {
+    const { data: app } = await admin
+      .from("applications")
+      .select("candidate_id")
+      .eq("id", candidateOrAppId)
+      .maybeSingle();
 
-  const { data: app } = await admin
-    .from("applications")
-    .select("candidate_id")
-    .eq("id", candidateOrAppId)
-    .eq("account_id", accountId)
-    .maybeSingle();
+    if (app?.candidate_id) {
+      const { data: candByApp } = await admin
+        .from("candidates")
+        .select("id, account_id, name, phone, whatsapp_opt_in")
+        .eq("id", app.candidate_id)
+        .maybeSingle();
+      cand = candByApp ?? null;
+    }
+  }
 
-  if (!app?.candidate_id) return null;
+  if (!cand) {
+    return { candidate: null, forbidden: false };
+  }
 
-  const { data: candByApp } = await admin
-    .from("candidates")
-    .select("id, name, phone, whatsapp_opt_in")
-    .eq("id", app.candidate_id)
-    .eq("account_id", accountId)
-    .maybeSingle();
+  if (cand.account_id && cand.account_id !== user.id) {
+    const { data: member } = await admin
+      .from("team_members")
+      .select("id")
+      .eq("account_id", cand.account_id)
+      .eq("email", user.email || "")
+      .maybeSingle();
 
-  return candByApp ?? null;
+    if (!member) {
+      return { candidate: null, forbidden: true };
+    }
+  }
+
+  return { candidate: cand, forbidden: false };
 }
 
 /**
@@ -115,17 +134,22 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   const { user, db: admin } = auth;
 
   const { id } = await context.params;
-  const candidate = await resolveCandidateForAccount(admin, user.id, id);
+  const { candidate, forbidden } = await resolveCandidateForUser(admin, user, id);
+  if (forbidden) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   if (!candidate) {
     return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
   }
+
+  const accountId = candidate.account_id || user.id;
 
   const { data: messages, error } = await admin
     .from("outreach_log")
     .select(
       "id, sent_at, stage, channel, direction, message_type, delivery_state, fallback_used, message_body, provider_message_id, reply_to_wamid, recipient, metadata",
     )
-    .eq("account_id", user.id)
+    .eq("account_id", accountId)
     .eq("candidate_id", candidate.id)
     .eq("channel", "whatsapp")
     .order("sent_at", { ascending: true })
@@ -146,7 +170,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
         r.delivery_state === "received",
     );
   const window = computeWhatsAppWindow(lastInbound?.sent_at);
-  const sender = await resolveAccountWhatsAppSender(user.id);
+  const sender = await resolveAccountWhatsAppSender(accountId);
 
   return NextResponse.json({
     candidate_id: candidate.id,
@@ -183,10 +207,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
 
   const { id } = await context.params;
-  const candidate = await resolveCandidateForAccount(admin, user.id, id);
+  const { candidate, forbidden } = await resolveCandidateForUser(admin, user, id);
+  if (forbidden) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
   if (!candidate) {
     return NextResponse.json({ error: "Candidate not found" }, { status: 404 });
   }
+
+  const accountId = candidate.account_id || user.id;
 
   if (!candidate.phone) {
     return NextResponse.json({ error: "Candidate has no phone number on file." }, { status: 400 });
@@ -201,7 +230,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const { data: latestInbound } = await admin
     .from("outreach_log")
     .select("sent_at")
-    .eq("account_id", user.id)
+    .eq("account_id", accountId)
     .eq("candidate_id", candidate.id)
     .eq("channel", "whatsapp")
     .or(
@@ -224,7 +253,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     );
   }
 
-  const sender = await resolveAccountWhatsAppSender(user.id);
+  const sender = await resolveAccountWhatsAppSender(accountId);
   const phoneNumberId = sender.phone_number_id || PLATFORM_FALLBACK_WHATSAPP_PHONE_ID;
   const metaToken = sender.is_fallback
     ? process.env.META_SYSTEM_USER_TOKEN || ""
@@ -281,7 +310,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const { data: inserted, error: insertErr } = await admin
     .from("outreach_log")
     .insert({
-      account_id: user.id,
+      account_id: accountId,
       candidate_id: candidate.id,
       application_id: parsed.data.application_id ?? null,
       stage: "recruiter_reply",
