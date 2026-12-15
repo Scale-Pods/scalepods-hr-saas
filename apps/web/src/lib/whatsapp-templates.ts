@@ -1,3 +1,6 @@
+import { createClient } from "@supabase/supabase-js";
+import { getEnv } from "@/env";
+
 export type WhatsAppTemplateStatus =
   | "APPROVED"
   | "PENDING"
@@ -12,7 +15,7 @@ export interface WhatsAppTemplateDefinition {
   language: string;
   category: "UTILITY" | "MARKETING" | "AUTHENTICATION";
   bodyText: string;
-  exampleValues: [string, string, string, string];
+  exampleValues: string[];
 }
 
 export interface WhatsAppTemplateStatusRecord {
@@ -49,7 +52,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, you have been shortlisted for the {{2}} role at {{3}}. Please select your preferred interview slot here: {{4}}. Thank you.",
+      "Hi {{1}}, congratulations on moving forward for the {{2}} role at {{3}}! Please book your interview slot using this link: {{4}}. We look forward to speaking with you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -62,7 +65,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, friendly reminder to schedule your {{2}} interview with {{3}}. Pick a time slot here: {{4}}. Thank you.",
+      "Hi {{1}}, a quick reminder to book your interview slot for the {{2}} role at {{3}}. You can pick a time here: {{4}}. Let us know if you need any help.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -75,7 +78,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, interview slots for the {{2}} role at {{3}} are filling up. Please book your slot soon: {{4}}. Thank you.",
+      "Hi {{1}}, we're still waiting for you to select an interview time for the {{2}} position at {{3}}. Please book here: {{4}}. Slots are filling up, so we'd recommend choosing one soon.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -88,7 +91,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, final reminder to schedule your {{2}} interview with {{3}} before the booking window closes: {{4}}. Thank you.",
+      "Hi {{1}}, this is your final reminder to book your interview slot for the {{2}} role at {{3}}. The link will expire soon: {{4}}. Please book now to keep your application active.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -101,7 +104,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, reminder that your {{2}} interview with {{3}} is scheduled for {{4}}. Please be ready a few minutes early.",
+      "Hi {{1}}, a reminder that your interview for the {{2}} role at {{3}} is scheduled for {{4}}, about 24 hours from now. Please be ready a few minutes early. Good luck!",
     exampleValues: ["Aarav", "Senior Backend Engineer", "Acme Corp", "Tomorrow at 3:00 PM IST"],
   },
   {
@@ -109,7 +112,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, your {{2}} interview with {{3}} is today. Join using your interview link here: {{4}}. Good luck!",
+      "Hi {{1}}, your interview for the {{2}} role at {{3}} is today! Join using this secure link: {{4}}. Please join a few minutes before your slot.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -122,7 +125,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, you have been invited to the practical assignment round for {{2}} at {{3}}. View details and submit here: {{4}}. Thank you.",
+      "Hi {{1}}, congratulations on moving forward to the practical assignment round for the {{2}} role at {{3}}! Please review your assignment details and submit it here: {{4}}. Good luck!",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -135,7 +138,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, reminder that your {{2}} assignment for {{3}} is due within 24 hours. Submit your work here: {{4}}. Thank you.",
+      "Hi {{1}}, a reminder that your assignment for the {{2}} role at {{3}} is due in 24 hours. Submit it here: {{4}}. Good luck!",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -148,7 +151,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, you are invited to complete your AI interview for the {{2}} role at {{3}}. Start your session here: {{4}}. Good luck!",
+      "Hi {{1}}, congratulations on moving forward for the {{2}} role at {{3}}!\n\nYou have been invited to complete your AI-powered interview. Please access your interview room and start using the link below:\n{{4}}\n\nThis link is valid for 5 days. You will need a quiet environment, camera, and microphone. Best of luck!",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -161,7 +164,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, reminder to complete your AI interview for {{2}} at {{3}}. Access your session here: {{4}}. Thank you.",
+      "Hi {{1}}, a quick reminder to complete your AI-powered interview for the {{2}} role at {{3}}.\n\nYou can start whenever you're ready using this link: {{4}}",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -174,7 +177,7 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, your AI interview for the {{2}} role at {{3}} is still pending. Complete it here: {{4}}. Thank you.",
+      "Hi {{1}}, we are still waiting for you to complete your AI interview for the {{2}} role at {{3}}.\n\nPlease access your interview session here: {{4}}.\n\nWe recommend completing it soon so we can review your application.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
@@ -187,13 +190,29 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, final reminder to complete your AI interview for {{2}} at {{3}} before the session closes: {{4}}. Thank you.",
+      "Hi {{1}}, this is your final reminder to complete your AI interview for the {{2}} role at {{3}}.\n\nYour access link will expire soon: {{4}}.\n\nPlease complete it now to keep your application active.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
       "Acme Corp",
       "https://scalepods.tech/interview/123",
     ],
+  },
+  {
+    name: "result_next_round",
+    language: "en",
+    category: "UTILITY",
+    bodyText:
+      "Hi {{1}}, great news! You've cleared this round for the {{2}} role at {{3}}. Our team will share the next steps shortly. Congratulations!",
+    exampleValues: ["Aarav", "Senior Backend Engineer", "Acme Corp"],
+  },
+  {
+    name: "result_not_selected",
+    language: "en",
+    category: "UTILITY",
+    bodyText:
+      "Hi {{1}}, thank you for your time and effort in the process for the {{2}} role at {{3}}. After careful review, we won't be moving forward with your application at this time. We wish you all the best ahead.",
+    exampleValues: ["Aarav", "Senior Backend Engineer", "Acme Corp"],
   },
 ];
 
@@ -224,16 +243,91 @@ function normalizeStatus(raw?: string): WhatsAppTemplateStatus {
   return "MISSING";
 }
 
+function defaultExampleValuesForTemplate(
+  name: string,
+  varCount: number,
+  fallbackExamples?: string[],
+): string[] {
+  if (varCount <= 0) return [];
+  if (fallbackExamples && fallbackExamples.length >= varCount) {
+    return fallbackExamples.slice(0, varCount);
+  }
+  const fourth =
+    name === "pre_interview_24h"
+      ? "Tomorrow at 3:00 PM IST"
+      : name === "interview_link_today"
+        ? "https://meet.google.com/abc-defg-hij"
+        : name.startsWith("assignment")
+          ? "https://scalepods.tech/assignment/123"
+          : name.startsWith("ai_interview")
+            ? "https://scalepods.tech/interview/123"
+            : "https://scalepods.tech/book/123";
+  return ["Aarav", "Senior Backend Engineer", "Acme Corp", fourth].slice(0, varCount);
+}
+
+/**
+ * Loads the canonical global WhatsApp templates from Supabase `notification_templates`
+ * (`account_id is null`, `channel = 'whatsapp'`), falling back to `SCALEPODS_WHATSAPP_TEMPLATES`.
+ */
+async function getCanonicalWhatsAppTemplates(): Promise<WhatsAppTemplateDefinition[]> {
+  const byName = new Map<string, WhatsAppTemplateDefinition>(
+    SCALEPODS_WHATSAPP_TEMPLATES.map((def) => [def.name, def]),
+  );
+
+  try {
+    const env = getEnv();
+    const key =
+      env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (env.NEXT_PUBLIC_SUPABASE_URL && key) {
+      const supabaseAdmin = createClient(env.NEXT_PUBLIC_SUPABASE_URL, key, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+      const { data, error } = await supabaseAdmin
+        .from("notification_templates")
+        .select("meta_template_name, locale, body_html")
+        .eq("channel", "whatsapp")
+        .is("account_id", null)
+        .not("meta_template_name", "is", null)
+        .not("body_html", "is", null);
+
+      if (!error && Array.isArray(data)) {
+        for (const row of data) {
+          const name = String(row.meta_template_name || "").trim();
+          const bodyText = String(row.body_html || "").trim();
+          if (!name || !bodyText) continue;
+
+          const existing = byName.get(name);
+          const varCount = extractTemplateVariableCount(bodyText);
+          byName.set(name, {
+            name,
+            language: String(row.locale || existing?.language || "en").trim() || "en",
+            category: existing?.category || "UTILITY",
+            bodyText,
+            exampleValues: defaultExampleValuesForTemplate(name, varCount, existing?.exampleValues),
+          });
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("[whatsapp-templates] Unable to load global templates from Supabase:", err);
+  }
+
+  return Array.from(byName.values());
+}
+
 export function summarizeWhatsAppTemplates(
   records: Record<string, WhatsAppTemplateStatusRecord> | undefined,
+  catalog: readonly WhatsAppTemplateDefinition[] = SCALEPODS_WHATSAPP_TEMPLATES,
 ): WhatsAppTemplatesSummary {
-  const total = SCALEPODS_WHATSAPP_TEMPLATES.length;
+  const total = catalog.length;
   let approved = 0;
   let pending = 0;
   let rejected = 0;
   let missing = 0;
 
-  for (const def of SCALEPODS_WHATSAPP_TEMPLATES) {
+  for (const def of catalog) {
     const rec = records?.[def.name];
     const status = rec?.status || "MISSING";
     if (status === "APPROVED") approved += 1;
@@ -332,19 +426,22 @@ function buildCreatePayload(
     };
   }
 
+  const varCount = extractTemplateVariableCount(def.bodyText);
+  const bodyComponent: Record<string, unknown> = {
+    type: "BODY",
+    text: def.bodyText,
+  };
+  if (varCount > 0) {
+    bodyComponent.example = {
+      body_text: [def.exampleValues.slice(0, varCount)],
+    };
+  }
+
   return {
     name: def.name,
     language: def.language,
     category: def.category,
-    components: [
-      {
-        type: "BODY",
-        text: def.bodyText,
-        example: {
-          body_text: [def.exampleValues],
-        },
-      },
-    ],
+    components: [bodyComponent],
   };
 }
 
@@ -364,11 +461,14 @@ export async function fetchWabaTemplateStatuses({
   summary: WhatsAppTemplatesSummary;
   synced_at: string;
 }> {
-  const existing = await fetchMetaTemplatesForWaba(wabaId, accessToken, graphVersion);
+  const [existing, catalog] = await Promise.all([
+    fetchMetaTemplatesForWaba(wabaId, accessToken, graphVersion),
+    getCanonicalWhatsAppTemplates(),
+  ]);
   const now = new Date().toISOString();
   const templates: Record<string, WhatsAppTemplateStatusRecord> = {};
 
-  for (const def of SCALEPODS_WHATSAPP_TEMPLATES) {
+  for (const def of catalog) {
     const item = existing.get(def.name);
     templates[def.name] = {
       name: def.name,
@@ -398,7 +498,7 @@ export async function fetchWabaTemplateStatuses({
 
   return {
     templates,
-    summary: summarizeWhatsAppTemplates(templates),
+    summary: summarizeWhatsAppTemplates(templates, catalog),
     synced_at: now,
   };
 }
@@ -445,16 +545,17 @@ export async function provisionWhatsAppTemplates({
   created_count: number;
   synced_at: string;
 }> {
-  const [existing, fallbackOverrides] = await Promise.all([
+  const [existing, fallbackOverrides, catalog] = await Promise.all([
     fetchMetaTemplatesForWaba(wabaId, accessToken, graphVersion),
     fetchFallbackTemplateOverrides(graphVersion),
+    getCanonicalWhatsAppTemplates(),
   ]);
 
   const now = new Date().toISOString();
   const templates: Record<string, WhatsAppTemplateStatusRecord> = {};
   let createdCount = 0;
 
-  for (const def of SCALEPODS_WHATSAPP_TEMPLATES) {
+  for (const def of catalog) {
     const current = existing.get(def.name);
     if (current) {
       templates[def.name] = {
@@ -549,7 +650,7 @@ export async function provisionWhatsAppTemplates({
 
   return {
     templates,
-    summary: summarizeWhatsAppTemplates(templates),
+    summary: summarizeWhatsAppTemplates(templates, catalog),
     created_count: createdCount,
     synced_at: now,
   };

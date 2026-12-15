@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
 import type {
@@ -23,7 +23,7 @@ function verifyMetaSignature(
 }
 
 async function updateOutreachStatus(
-  supabaseAdmin: ReturnType<typeof createClient>,
+  supabaseAdmin: SupabaseClient,
   row: { id: string; metadata?: unknown },
   params: { status: string; wamid: string; errors: unknown[] },
 ) {
@@ -131,12 +131,20 @@ export async function POST(req: NextRequest) {
           if (templateName && eventStatus) {
             const { data: rows } = await supabaseAdmin
               .from("account_channel_integrations")
-              .select("id, metadata")
+              .select("id, account_id, metadata")
               .eq("channel", "whatsapp")
               .eq("waba_id", wabaId)
               .eq("status", "active");
 
             const now = new Date().toISOString();
+            const approvalState =
+              eventStatus === "APPROVED"
+                ? "approved"
+                : eventStatus === "REJECTED" ||
+                    eventStatus === "DISABLED" ||
+                    eventStatus === "PAUSED"
+                  ? "rejected"
+                  : "pending";
             for (const row of rows || []) {
               const existingMeta = (row.metadata || {}) as Record<string, unknown>;
               const existingTemplates = (existingMeta.templates || {}) as Record<
@@ -170,6 +178,19 @@ export async function POST(req: NextRequest) {
                   updated_at: now,
                 })
                 .eq("id", row.id);
+
+              if (row.account_id) {
+                await supabaseAdmin
+                  .from("notification_templates")
+                  .update({
+                    approval_state: approvalState,
+                    locale: prev?.language || language,
+                    updated_at: now,
+                  })
+                  .eq("account_id", row.account_id)
+                  .eq("channel", "whatsapp")
+                  .eq("meta_template_name", templateName);
+              }
             }
           }
           continue;

@@ -73,6 +73,7 @@ export function ChannelIntegrationsManager({
   const [customName, setCustomName] = useState("");
   const [customCategory, setCustomCategory] = useState<"UTILITY" | "MARKETING">("UTILITY");
   const [customLanguage, setCustomLanguage] = useState("en");
+  const [customStage, setCustomStage] = useState("");
   const [customBody, setCustomBody] = useState(
     "Hi {{1}}, we have an update regarding the {{2}} role at {{3}}. Please check here: {{4}}. Thank you.",
   );
@@ -563,6 +564,7 @@ export function ChannelIntegrationsManager({
           name: customName.trim().toLowerCase(),
           category: customCategory,
           language: customLanguage.trim() || "en",
+          ...(customStage ? { stage: customStage } : {}),
           bodyText: customBody,
           exampleValues: customExamples.slice(0, varCount),
         }),
@@ -575,6 +577,7 @@ export function ChannelIntegrationsManager({
 
       toast.success(`Template "${data.template?.name}" submitted to Meta for approval!`);
       setCustomName("");
+      setCustomStage("");
       setShowCreateTemplate(false);
       setShowTemplateList(true);
       setIntegrations((prev) => ({
@@ -1150,15 +1153,52 @@ export function ChannelIntegrationsManager({
                     >
                       Language Code
                     </label>
-                    <input
+                    <select
                       id="wa-custom-language"
-                      type="text"
-                      required
                       value={customLanguage}
                       onChange={(e) => setCustomLanguage(e.target.value)}
-                      className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
-                    />
+                      className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                    >
+                      <option value="en">en (English — Recommended)</option>
+                      <option value="en_US">en_US (English US)</option>
+                    </select>
                   </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="wa-custom-stage"
+                    className="block text-[11px] text-muted-foreground mb-1"
+                  >
+                    Assign to Hiring Stage (optional — overrides default ScalePods template once
+                    approved)
+                  </label>
+                  <select
+                    id="wa-custom-stage"
+                    value={customStage}
+                    onChange={(e) => setCustomStage(e.target.value)}
+                    className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                  >
+                    <option value="">None (Standalone template)</option>
+                    <option value="interview_invite">Interview Invite</option>
+                    <option value="booking_reminder_day1">Booking Reminder (Day 1)</option>
+                    <option value="booking_reminder_day3">Booking Reminder (Day 3)</option>
+                    <option value="booking_final_notice">Booking Final Notice</option>
+                    <option value="pre_interview_24h">Pre-Interview (24h Reminder)</option>
+                    <option value="interview_link_today">Interview Link Today</option>
+                    <option value="assignment_issued">Assignment Issued</option>
+                    <option value="assignment_reminder_24h">Assignment Reminder (24h)</option>
+                    <option value="ai_interview_invite">AI Interview Invite</option>
+                    <option value="ai_interview_reminder_day1">
+                      AI Interview Reminder (Day 1)
+                    </option>
+                    <option value="ai_interview_reminder_day3">
+                      AI Interview Reminder (Day 3)
+                    </option>
+                    <option value="ai_interview_final_notice">AI Interview Final Notice</option>
+                    <option value="result_next_round">Result: Next Round</option>
+                    <option value="result_not_selected">Result: Not Selected</option>
+                  </select>
                 </div>
 
                 <div>

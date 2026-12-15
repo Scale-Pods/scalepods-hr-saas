@@ -27,6 +27,7 @@ export interface ChannelSenderInfo {
   phone_number_id?: string;
   waba_id?: string;
   access_token?: string;
+  template_language?: string;
   fallback_reason?: string;
   error?: string;
 }
@@ -241,6 +242,7 @@ export async function resolveAccountWhatsAppSender(
     };
     const syncedTemplates = metadata.templates;
 
+    let resolvedTemplateLanguage: string | undefined;
     if (templateName && syncedTemplates && Object.keys(syncedTemplates).length > 0) {
       const tmplRecord = syncedTemplates[templateName];
       if (tmplRecord?.status !== "APPROVED") {
@@ -253,6 +255,7 @@ export async function resolveAccountWhatsAppSender(
           phone_number_id: PLATFORM_FALLBACK_WHATSAPP_PHONE_ID,
         };
       }
+      resolvedTemplateLanguage = tmplRecord.language;
     }
 
     return {
@@ -263,6 +266,7 @@ export async function resolveAccountWhatsAppSender(
       phone_number_id: row.phone_number_id,
       waba_id: row.waba_id || undefined,
       access_token: row.access_token || process.env.META_SYSTEM_USER_TOKEN || undefined,
+      ...(resolvedTemplateLanguage ? { template_language: resolvedTemplateLanguage } : {}),
     };
   }
 
