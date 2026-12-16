@@ -1053,26 +1053,6 @@ export async function fetchCandidateProfile(
         }
 
         mappedTranscripts.push(...rawTurns);
-      } else if (questionsList.length > 0) {
-        // No answers recorded yet; show deduplicated list of questions
-        const seenTexts = new Set<string>();
-        let qIdx = 1;
-        for (const q of questionsList) {
-          const norm = (q.question_text || "").trim().toLowerCase();
-          if (seenTexts.has(norm)) continue;
-          seenTexts.add(norm);
-
-          mappedTranscripts.push({
-            id: `q-${q.id}`,
-            question_number: q.order_index || qIdx++,
-            question_text: q.question_text,
-            question_type: q.question_type || "Technical",
-            interviewer_text: null,
-            answer_text: "",
-            answered_at: new Date().toISOString(),
-            ai_note: null,
-          });
-        }
       }
 
       interviewTranscripts = mappedTranscripts;
