@@ -3108,11 +3108,7 @@ function InterviewMediaAndTranscriptSection({
       Date.now() - new Date(currentRec.startedAt).getTime() > 25 * 60 * 1000);
   const isInProgress = currentRec?.status === "in_progress" && !isEndedEarly;
 
-  const hasSessionStarted = recordings.some(
-    (r) => !!r.startedAt || (!!r.status && r.status !== "scheduled" && r.status !== "pending"),
-  );
-
-  if (!hasRecordings && !hasTranscripts && !hasScorecard && !hasSessionStarted) {
+  if (!hasRecordings && !hasTranscripts && !hasScorecard && !isInProgress) {
     return (
       <SectionCard
         title="AI Interview Session & Recording"
