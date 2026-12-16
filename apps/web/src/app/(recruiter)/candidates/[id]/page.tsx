@@ -1172,7 +1172,6 @@ export default function CandidateProfilePage() {
             {resumeLoading ? "Opening resume…" : "Open resume"}{" "}
             <ExternalLink className="h-3.5 w-3.5" aria-hidden />
           </a>
-          <p className="mt-1 text-xs text-muted-foreground">Short-lived signed URL (1 hour)</p>
         </SectionCard>
       )}
 
