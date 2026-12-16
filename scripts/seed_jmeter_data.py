@@ -4,12 +4,11 @@ import csv
 import uuid
 import os
 
-SUPABASE_URL = "https://inkfjgmnxkfitnegpiej.supabase.co"
-SERVICE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imlua2ZqZ21ueGtmaXRuZWdwaWVqIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4OTc0NDk0OSwiZXhwIjoyMTA1MzIwOTQ5fQ.QRGlz9U_n1wo7MfXTYobhK15sfRVcWOYXONaO6Zrd54"
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "https://fvjsaourhzzyvvzrgwan.supabase.co")
+SERVICE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
 
 HEADERS = {
     "apikey": SERVICE_KEY,
-    "Authorization": f"Bearer {SERVICE_KEY}",
     "Content-Type": "application/json",
     "Prefer": "return=representation"
 }
