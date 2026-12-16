@@ -1508,12 +1508,12 @@ export function ChannelIntegrationsManager({
           </div>
 
           {showWaAgentConfig && (
-            <div className="rounded-lg border border-border/50 bg-background/30 p-3 space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
+            <div className="rounded-lg border border-border/50 bg-background/30 p-4 space-y-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                <div className="space-y-1.5">
                   <label
                     htmlFor="wa-agent-tone"
-                    className="text-[11px] font-medium text-foreground"
+                    className="block text-[11px] font-medium text-foreground"
                   >
                     Reply Tone
                   </label>
@@ -1574,10 +1574,10 @@ export function ChannelIntegrationsManager({
                 </div>
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5 pt-1">
                 <label
                   htmlFor="wa-agent-custom-instructions"
-                  className="text-[11px] font-medium text-foreground"
+                  className="block text-[11px] font-medium text-foreground"
                 >
                   Company FAQ &amp; Custom Instructions
                 </label>
