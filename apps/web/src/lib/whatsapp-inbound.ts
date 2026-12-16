@@ -328,6 +328,22 @@ async function downloadAndStoreInboundMedia(
   }
 }
 
+export interface ProcessInboundWhatsAppResult {
+  stored: boolean;
+  reason?: string;
+  context?: {
+    accountId: string;
+    candidateId: string;
+    applicationId: string | null;
+    roundInstanceId: string | null;
+    inboundWamid: string;
+    fromDigits: string;
+    inboundText: string;
+    isOptOut: boolean;
+    messageType: string;
+  };
+}
+
 /**
  * Processes a single inbound WhatsApp message webhook item:
  * deduplicates, resolves tenant & candidate, handles opt-out/quick-reply/media triggers,
@@ -340,7 +356,7 @@ export async function processInboundWhatsAppMessage(
     message: Record<string, unknown>;
     contactName?: string;
   },
-): Promise<{ stored: boolean; reason?: string }> {
+): Promise<ProcessInboundWhatsAppResult> {
   const parsed = parseInboundWhatsAppMessage(params.message);
   if (!parsed) {
     return { stored: false, reason: "unparseable_message" };
@@ -431,5 +447,18 @@ export async function processInboundWhatsAppMessage(
     return { stored: false, reason: "db_insert_error" };
   }
 
-  return { stored: true };
+  return {
+    stored: true,
+    context: {
+      accountId: resolved.accountId,
+      candidateId: resolved.candidateId,
+      applicationId: resolved.applicationId,
+      roundInstanceId: resolved.roundInstanceId,
+      inboundWamid: parsed.wamid,
+      fromDigits: parsed.fromDigits,
+      inboundText: parsed.bodyText,
+      isOptOut: parsed.isOptOut,
+      messageType: parsed.messageType,
+    },
+  };
 }

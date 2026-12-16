@@ -10,6 +10,10 @@ import { NextResponse } from "next/server";
 import { getEnv } from "@/env";
 import type { WabaPaymentStatus } from "@/lib/whatsapp-payment";
 import {
+  normalizeWhatsAppAgentSettings,
+  type WhatsAppAgentSettings,
+} from "@/lib/whatsapp-reply-agent";
+import {
   SCALEPODS_WHATSAPP_TEMPLATES,
   summarizeWhatsAppTemplates,
   type WhatsAppTemplateStatusRecord,
@@ -54,6 +58,7 @@ export interface AccountChannelIntegrationsSummary {
     business_id?: string;
     payment?: WabaPaymentStatus;
   };
+  whatsapp_agent?: WhatsAppAgentSettings;
   fallbacks: {
     email: string;
     whatsapp: string;
@@ -287,10 +292,10 @@ export async function getAccountIntegrationsSummary(
 ): Promise<AccountChannelIntegrationsSummary> {
   const admin = getAdminClient();
 
-  const { data: rows } = await admin
-    .from("account_channel_integrations")
-    .select("*")
-    .eq("account_id", accountId);
+  const [{ data: rows }, { data: accountRow }] = await Promise.all([
+    admin.from("account_channel_integrations").select("*").eq("account_id", accountId),
+    admin.from("accounts").select("whatsapp_agent_settings").eq("id", accountId).maybeSingle(),
+  ]);
 
   const emailRow = rows?.find((r) => r.channel === "email" && r.status === "active");
   const waRow = rows?.find((r) => r.channel === "whatsapp" && r.status === "active");
@@ -345,6 +350,7 @@ export async function getAccountIntegrationsSummary(
       templates: waTemplatesList,
       payment: waMeta.payment,
     },
+    whatsapp_agent: normalizeWhatsAppAgentSettings(accountRow?.whatsapp_agent_settings),
     fallbacks: {
       email: PLATFORM_FALLBACK_EMAIL,
       whatsapp: PLATFORM_FALLBACK_WHATSAPP_NUMBER,

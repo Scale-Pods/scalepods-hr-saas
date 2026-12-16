@@ -3,6 +3,7 @@
 import { formatDateTime } from "@scalepods/core";
 import {
   AlertCircle,
+  Bot,
   Check,
   CheckCheck,
   Clock,
@@ -72,6 +73,7 @@ interface WhatsAppThreadResponse {
   candidate_id: string;
   candidate_phone: string | null;
   whatsapp_opt_in: boolean;
+  whatsapp_agent_enabled?: boolean;
   messages: WhatsAppThreadMessage[];
   window: WhatsAppWindowInfo;
   sender: {
@@ -246,6 +248,18 @@ export function WhatsAppChatPanel({
               {thread.sender.is_fallback ? " (ScalePods fallback)" : " (Connected WABA)"}
             </span>
           )}
+          <Badge
+            variant="outline"
+            className={cn(
+              "gap-1 text-[11px]",
+              thread?.whatsapp_agent_enabled
+                ? "border-violet-500/30 bg-violet-500/10 text-violet-600 dark:text-violet-300"
+                : "text-muted-foreground",
+            )}
+          >
+            <Bot className="h-3 w-3" />
+            {thread?.whatsapp_agent_enabled ? "Auto-Reply On" : "Manual Only"}
+          </Badge>
           {optOut && (
             <Badge variant="destructive" className="text-[11px]">
               Candidate opted out
@@ -294,6 +308,10 @@ export function WhatsAppChatPanel({
         ) : (
           messages.map((m) => {
             const isInbound = isInboundMessage(m);
+            const isAiAutoReply =
+              !isInbound &&
+              (m.stage === "ai_auto_reply" || m.metadata?.sent_by === "whatsapp_reply_agent");
+            const needsHumanReview = Boolean(m.metadata?.needs_human_review);
             const attachment = m.metadata?.attachment as
               | { filename?: string; path?: string }
               | undefined;
@@ -309,9 +327,22 @@ export function WhatsAppChatPanel({
                     "max-w-[82%] rounded-2xl px-3.5 py-2 text-sm shadow-xs border",
                     isInbound
                       ? "bg-card border-border/70 text-foreground rounded-tl-sm"
-                      : "bg-emerald-600/10 border-emerald-500/25 text-foreground rounded-tr-sm",
+                      : isAiAutoReply
+                        ? "bg-violet-500/10 border-violet-500/25 text-foreground rounded-tr-sm"
+                        : "bg-emerald-600/10 border-emerald-500/25 text-foreground rounded-tr-sm",
                   )}
                 >
+                  {isAiAutoReply && (
+                    <div className="mb-1 flex items-center gap-1.5 text-[10px] font-medium text-violet-600 dark:text-violet-300">
+                      <Bot className="h-3 w-3" />
+                      <span>AI Auto-Reply</span>
+                      {needsHumanReview && (
+                        <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] text-amber-600 dark:text-amber-300">
+                          Needs Recruiter Follow-up
+                        </span>
+                      )}
+                    </div>
+                  )}
                   {quickReply && (
                     <div className="mb-1 text-[11px] font-medium text-primary">
                       Quick reply: {quickReply}

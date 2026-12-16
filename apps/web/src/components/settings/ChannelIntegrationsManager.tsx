@@ -2,11 +2,13 @@
 
 import { canUseCustomIntegration, type Tier } from "@scalepods/core";
 import {
+  Bot,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   CreditCard,
   ExternalLink,
+  FileText,
   HelpCircle,
   Loader2,
   Lock,
@@ -16,7 +18,9 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  Trash2,
   Unlink,
+  Upload,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -24,10 +28,17 @@ import { toast } from "sonner";
 import { DialnexaTelephonySettings } from "@/components/settings/DialnexaTelephonySettings";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { VoiceSetupGuideButton } from "@/components/voice/guide/voice-guide";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
 import { useGuideStep } from "@/lib/voice/setup/bus";
 import { getMetaBillingHubUrl } from "@/lib/whatsapp-payment";
+import {
+  DEFAULT_WHATSAPP_AGENT_SETTINGS,
+  type WhatsAppAgentSettings,
+  type WhatsAppAgentTone,
+} from "@/lib/whatsapp-reply-agent";
 import { extractTemplateVariableCount } from "@/lib/whatsapp-templates";
 
 declare global {
@@ -127,25 +138,50 @@ export function ChannelIntegrationsManager({
   const [integrations, setIntegrations] = useState<AccountChannelIntegrationsSummary>({
     email: { connected: false },
     whatsapp: { connected: false },
+    whatsapp_agent: { ...DEFAULT_WHATSAPP_AGENT_SETTINGS },
     fallbacks: {
       email: "info@scalepods.tech",
       whatsapp: "+91 77385 58481",
       voice: "+91 22 6423 3051",
     },
   });
+  const [waAgentSettings, setWaAgentSettings] = useState<WhatsAppAgentSettings>({
+    ...DEFAULT_WHATSAPP_AGENT_SETTINGS,
+  });
+  const [savingWaAgent, setSavingWaAgent] = useState(false);
+  const [showWaAgentConfig, setShowWaAgentConfig] = useState(false);
+  const [knowledgeDocs, setKnowledgeDocs] = useState<
+    Array<{
+      id: string;
+      filename: string;
+      chunk_count: number;
+      created_at: string;
+    }>
+  >([]);
+  const [uploadingKnowledgeDoc, setUploadingKnowledgeDoc] = useState(false);
 
   const loadStatus = useCallback(async () => {
     try {
       const headers: Record<string, string> = {};
       if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
-      const [res, voiceRes] = await Promise.all([
+      const [res, voiceRes, docsRes] = await Promise.all([
         fetch("/api/integrations/status", { headers }),
         fetch("/api/telephony/status", { headers }).catch(() => null),
+        fetch("/api/integrations/whatsapp/knowledge", { headers }).catch(() => null),
       ]);
       if (res.ok) {
         const data = await res.json();
         setIntegrations(data);
+        if (data.whatsapp_agent) {
+          setWaAgentSettings(data.whatsapp_agent);
+        }
+      }
+      if (docsRes?.ok) {
+        const kData = await docsRes.json();
+        if (Array.isArray(kData.docs)) {
+          setKnowledgeDocs(kData.docs);
+        }
       }
       if (voiceRes?.ok) {
         const vData = await voiceRes.json();
@@ -160,6 +196,94 @@ export function ChannelIntegrationsManager({
       setLoading(false);
     }
   }, [accessToken]);
+
+  const saveWaAgentSettings = useCallback(
+    async (patch: Partial<WhatsAppAgentSettings>, successMsg?: string) => {
+      const previous = waAgentSettings;
+      const optimistic = { ...waAgentSettings, ...patch };
+      setWaAgentSettings(optimistic);
+      setSavingWaAgent(true);
+      try {
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+        const res = await fetch("/api/integrations/whatsapp/agent-settings", {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify(patch),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || "Failed to save WhatsApp Reply Agent settings.");
+        }
+        const data = await res.json();
+        if (data.settings) {
+          setWaAgentSettings(data.settings);
+        }
+        toast.success(successMsg || "WhatsApp Reply Agent settings saved.");
+      } catch (err) {
+        setWaAgentSettings(previous);
+        toast.error(err instanceof Error ? err.message : "Failed to save settings.");
+      } finally {
+        setSavingWaAgent(false);
+      }
+    },
+    [accessToken, waAgentSettings],
+  );
+
+  const handleUploadKnowledgeDoc = useCallback(
+    async (file: File) => {
+      setUploadingKnowledgeDoc(true);
+      try {
+        const headers: Record<string, string> = {};
+        if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/integrations/whatsapp/knowledge", {
+          method: "POST",
+          headers,
+          body: fd,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to upload knowledge document.");
+        }
+        if (data.doc) {
+          setKnowledgeDocs((prev) => [data.doc, ...prev]);
+        }
+        toast.success(`Indexed "${file.name}" (${data.doc?.chunk_count || 0} chunks).`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to upload knowledge document.");
+      } finally {
+        setUploadingKnowledgeDoc(false);
+      }
+    },
+    [accessToken],
+  );
+
+  const handleDeleteKnowledgeDoc = useCallback(
+    async (docId: string) => {
+      try {
+        const headers: Record<string, string> = {};
+        if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+        const res = await fetch(
+          `/api/integrations/whatsapp/knowledge?id=${encodeURIComponent(docId)}`,
+          {
+            method: "DELETE",
+            headers,
+          },
+        );
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || "Failed to delete document.");
+        }
+        setKnowledgeDocs((prev) => prev.filter((d) => d.id !== docId));
+        toast.success("Knowledge document removed.");
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to remove document.");
+      }
+    },
+    [accessToken],
+  );
 
   // Load Meta App Config & Facebook JS SDK
   useEffect(() => {
@@ -1319,6 +1443,249 @@ export function ChannelIntegrationsManager({
             )}
           </div>
         )}
+
+        {/* WhatsApp AI Reply Agent (Optional Auto-Reply, defaults to Manual Only) */}
+        <div className="mt-3 pt-3 border-t border-border/50 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 p-3">
+            <div className="flex items-start gap-2.5">
+              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-violet-500/10 text-violet-500 border border-violet-500/20">
+                <Bot className="h-3.5 w-3.5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-foreground">
+                    WhatsApp AI Reply Agent
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className={
+                      waAgentSettings.enabled
+                        ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[10px]"
+                        : "text-muted-foreground text-[10px]"
+                    }
+                  >
+                    {waAgentSettings.enabled ? "Auto-Reply On" : "Manual Only"}
+                  </Badge>
+                </div>
+                <p className="mt-0.5 text-[11px] text-muted-foreground leading-relaxed">
+                  {waAgentSettings.enabled
+                    ? "Automatically answers candidate WhatsApp replies using your job description, live round status, and company FAQ within Meta's 24-hour window."
+                    : "Off by default. Recruiters reply manually from the candidate WhatsApp chat panel."}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+                onClick={() => setShowWaAgentConfig((v) => !v)}
+              >
+                {showWaAgentConfig ? (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                )}
+                <span>Configure</span>
+              </Button>
+              <Switch
+                checked={waAgentSettings.enabled}
+                disabled={savingWaAgent}
+                aria-label="Toggle WhatsApp AI Reply Agent"
+                onCheckedChange={(checked) => {
+                  if (checked) setShowWaAgentConfig(true);
+                  void saveWaAgentSettings(
+                    { enabled: checked },
+                    checked
+                      ? "WhatsApp AI Reply Agent enabled."
+                      : "WhatsApp AI Reply Agent disabled (manual replies only).",
+                  );
+                }}
+              />
+            </div>
+          </div>
+
+          {showWaAgentConfig && (
+            <div className="rounded-lg border border-border/50 bg-background/30 p-3 space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="wa-agent-tone"
+                    className="text-[11px] font-medium text-foreground"
+                  >
+                    Reply Tone
+                  </label>
+                  <select
+                    id="wa-agent-tone"
+                    value={waAgentSettings.auto_reply_tone}
+                    onChange={(e) =>
+                      setWaAgentSettings((prev) => ({
+                        ...prev,
+                        auto_reply_tone: e.target.value as WhatsAppAgentTone,
+                      }))
+                    }
+                    className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                  >
+                    <option value="professional">Professional</option>
+                    <option value="friendly">Friendly</option>
+                    <option value="concise">Concise</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col justify-end gap-2">
+                  <label
+                    htmlFor="wa-agent-share-salary"
+                    className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-background/50 px-2.5 py-1.5 cursor-pointer"
+                  >
+                    <span className="text-[11px] text-foreground">
+                      Allow sharing job salary range
+                    </span>
+                    <Switch
+                      id="wa-agent-share-salary"
+                      checked={waAgentSettings.share_salary_details}
+                      onCheckedChange={(checked) =>
+                        setWaAgentSettings((prev) => ({
+                          ...prev,
+                          share_salary_details: checked,
+                        }))
+                      }
+                    />
+                  </label>
+                  <label
+                    htmlFor="wa-agent-escalate-human"
+                    className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-background/50 px-2.5 py-1.5 cursor-pointer"
+                  >
+                    <span className="text-[11px] text-foreground">
+                      Hand off to human when unsure
+                    </span>
+                    <Switch
+                      id="wa-agent-escalate-human"
+                      checked={waAgentSettings.escalate_to_human_on_uncertain}
+                      onCheckedChange={(checked) =>
+                        setWaAgentSettings((prev) => ({
+                          ...prev,
+                          escalate_to_human_on_uncertain: checked,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="wa-agent-custom-instructions"
+                  className="text-[11px] font-medium text-foreground"
+                >
+                  Company FAQ &amp; Custom Instructions
+                </label>
+                <Textarea
+                  id="wa-agent-custom-instructions"
+                  rows={3}
+                  maxLength={4000}
+                  value={waAgentSettings.custom_instructions}
+                  onChange={(e) =>
+                    setWaAgentSettings((prev) => ({
+                      ...prev,
+                      custom_instructions: e.target.value,
+                    }))
+                  }
+                  placeholder="e.g. Office address: Indiranagar, Bengaluru. Hybrid 3 days/week. Never quote exact CTC on WhatsApp; say HR will discuss compensation."
+                  className="text-xs resize-y min-h-[72px]"
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  The agent automatically reads each job&apos;s JD, location, interview rounds, and
+                  the candidate&apos;s live status. Add company-wide FAQs or rules here.
+                </p>
+              </div>
+
+              <div className="space-y-2 pt-1 border-t border-border/40">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] font-medium text-foreground">
+                      Company Handbook &amp; FAQ Documents (pgvector RAG)
+                    </span>
+                    <p className="text-[10px] text-muted-foreground">
+                      Upload .txt, .md, .csv, or .docx files. Snippets are embedded via n8n and
+                      retrieved per candidate question.
+                    </p>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-[11px] font-medium hover:bg-muted/50">
+                    {uploadingKnowledgeDoc ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Upload className="h-3 w-3" />
+                    )}
+                    <span>{uploadingKnowledgeDoc ? "Indexing..." : "Upload Doc"}</span>
+                    <input
+                      type="file"
+                      accept=".txt,.md,.csv,.docx"
+                      className="hidden"
+                      disabled={uploadingKnowledgeDoc}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (file) void handleUploadKnowledgeDoc(file);
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {knowledgeDocs.length > 0 && (
+                  <div className="space-y-1">
+                    {knowledgeDocs.map((doc) => (
+                      <div
+                        key={doc.id}
+                        className="flex items-center justify-between gap-2 rounded-md border border-border/40 bg-background/50 px-2.5 py-1.5"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          <span className="truncate text-[11px] font-medium text-foreground">
+                            {doc.filename}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground shrink-0">
+                            ({doc.chunk_count} chunks)
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteKnowledgeDoc(doc.id)}
+                          className="text-muted-foreground hover:text-rose-500 p-0.5"
+                          aria-label={`Delete ${doc.filename}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end">
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-7 px-3 text-xs gap-1.5"
+                  disabled={savingWaAgent}
+                  onClick={() =>
+                    void saveWaAgentSettings({
+                      auto_reply_tone: waAgentSettings.auto_reply_tone,
+                      share_salary_details: waAgentSettings.share_salary_details,
+                      escalate_to_human_on_uncertain:
+                        waAgentSettings.escalate_to_human_on_uncertain,
+                      custom_instructions: waAgentSettings.custom_instructions,
+                    })
+                  }
+                >
+                  {savingWaAgent && <Loader2 className="h-3 w-3 animate-spin" />}
+                  <span>Save Agent Settings</span>
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* ── 3. VOICE LINE CHANNEL (Telephony / DialNexa) ── */}

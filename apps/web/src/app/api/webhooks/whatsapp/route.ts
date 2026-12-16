@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
 import { processInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
+import { maybeAutoReplyWhatsApp } from "@/lib/whatsapp-reply-agent";
 import type {
   WhatsAppTemplateStatus,
   WhatsAppTemplateStatusRecord,
@@ -298,8 +299,20 @@ export async function POST(req: NextRequest) {
             });
             console.log(
               `[api/webhooks/whatsapp] Inbound message result (${phoneNumberId || "unknown"}):`,
-              JSON.stringify(result),
+              JSON.stringify({ stored: result.stored, reason: result.reason }),
             );
+
+            if (result.stored && result.context) {
+              try {
+                const autoReply = await maybeAutoReplyWhatsApp(supabaseAdmin, result.context);
+                console.log(
+                  `[api/webhooks/whatsapp] Auto-reply result (${result.context.accountId}):`,
+                  JSON.stringify(autoReply),
+                );
+              } catch (autoErr) {
+                console.warn("[api/webhooks/whatsapp] Auto-reply error (non-fatal):", autoErr);
+              }
+            }
           }
         }
       }
