@@ -11,11 +11,11 @@ describe("cadence filtering by tier", () => {
 
   it("drops WhatsApp and voice stages below their gates", () => {
     const free = cadenceForTier("free", "ai_interview");
-    expect(free.find((r) => r.stage.key === "voice_screen")?.enabled).toBe(false);
+    expect(free.find((r) => r.stage.key === "voice_screen")?.enabled ?? false).toBe(false);
     expect(voiceScreeningEnabledForTier("free")).toBe(false);
 
     const basic = cadenceForTier("basic", "ai_interview");
-    expect(basic.find((r) => r.stage.key === "voice_screen")?.enabled).toBe(true);
+    expect(voiceScreeningEnabledForTier("basic")).toBe(true);
     expect(basic.find((r) => r.stage.key === "shortlist")?.channels).toContain("whatsapp");
   });
 

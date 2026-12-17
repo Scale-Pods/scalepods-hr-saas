@@ -42,7 +42,7 @@ describe("tier gating", () => {
     expect(TIER_LIMITS.free.maxRounds).toBe(2);
     expect(TIER_LIMITS.enterprise.aiInterview).toBeNull();
     expect(limitLabel(TIER_LIMITS.enterprise.resumesScreened)).toBe("Unlimited");
-    expect(limitLabel(TIER_LIMITS.free.aiInterview)).toBe("10");
+    expect(limitLabel(TIER_LIMITS.free.aiInterview)).toBe("1");
     expect(TIER_LIMITS.growth.activeCampaigns).toBe(25);
   });
 

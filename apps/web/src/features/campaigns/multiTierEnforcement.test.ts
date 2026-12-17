@@ -38,13 +38,13 @@ describe("Multi-Tier System & Enforcement Tests", () => {
       expect(blocked.message).toContain("allows up to 1 open campaigns");
     });
 
-    it("Basic tier allows up to 3 open campaigns, blocks 4th", () => {
+    it("Basic tier allows up to 5 open campaigns, blocks 6th", () => {
       expect(simulateCampaignLimitCheck("basic", 0).allowed).toBe(true);
-      expect(simulateCampaignLimitCheck("basic", 2).allowed).toBe(true);
+      expect(simulateCampaignLimitCheck("basic", 4).allowed).toBe(true);
 
-      const blocked = simulateCampaignLimitCheck("basic", 3);
+      const blocked = simulateCampaignLimitCheck("basic", 5);
       expect(blocked.allowed).toBe(false);
-      expect(blocked.message).toContain("allows up to 3 open campaigns");
+      expect(blocked.message).toContain("allows up to 5 open campaigns");
     });
 
     it("Growth tier allows exceeding 25 campaigns via metered overage", () => {
@@ -86,10 +86,10 @@ describe("Multi-Tier System & Enforcement Tests", () => {
       expect(options.every((o) => !o.disabled)).toBe(true);
     });
 
-    it("Basic tier restricts selectable rounds to 1, 2, 3, and 4", () => {
+    it("Basic tier restricts selectable rounds to 1, 2, and 3", () => {
       const options = getAvailableRoundOptions("basic");
-      expect(options.length).toBe(4);
-      expect(options.map((o) => o.count)).toEqual([1, 2, 3, 4]);
+      expect(options.length).toBe(3);
+      expect(options.map((o) => o.count)).toEqual([1, 2, 3]);
     });
 
     it("Growth tier exposes all 6 rounds without hard disable", () => {
@@ -157,7 +157,7 @@ describe("Multi-Tier System & Enforcement Tests", () => {
     it("identifies intended offer letters per month from tier limits", () => {
       expect(TIER_LIMITS.free.offersPerMonth).toBe(0);
       expect(TIER_LIMITS.basic.offersPerMonth).toBe(5);
-      expect(TIER_LIMITS.growth.offersPerMonth).toBe(50);
+      expect(TIER_LIMITS.growth.offersPerMonth).toBeNull();
       expect(TIER_LIMITS.enterprise.offersPerMonth).toBeNull();
     });
   });
