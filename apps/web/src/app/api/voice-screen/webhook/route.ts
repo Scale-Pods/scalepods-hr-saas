@@ -1,8 +1,54 @@
+import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
 
 export const dynamic = "force-dynamic";
+
+function verifyWebhookSecret(req: NextRequest, rawBody: string): NextResponse | null {
+  const secret =
+    process.env.DIALNEXA_WEBHOOK_SECRET || process.env.VOICE_SCREEN_WEBHOOK_SECRET || "";
+  if (!secret) {
+    if (process.env.NODE_ENV === "production") {
+      return NextResponse.json({ error: "Webhook secret is not configured" }, { status: 503 });
+    }
+    return null;
+  }
+
+  // 1. DialNexa native HMAC-SHA256 signature (x-nexa-signature / x-dialnexa-signature)
+  const sigHeader = req.headers.get("x-nexa-signature") || req.headers.get("x-dialnexa-signature");
+  if (sigHeader) {
+    const receivedHex = sigHeader.startsWith("sha256=") ? sigHeader.slice(7) : sigHeader;
+    const expectedHex = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+    const sigBuf = Buffer.from(receivedHex, "hex");
+    const expBuf = Buffer.from(expectedHex, "hex");
+    if (
+      sigBuf.length > 0 &&
+      sigBuf.length === expBuf.length &&
+      crypto.timingSafeEqual(sigBuf, expBuf)
+    ) {
+      return null;
+    }
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // 2. Shared secret header (x-webhook-secret / Authorization: Bearer)
+  const provided =
+    req.headers.get("x-webhook-secret") ||
+    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
+    "";
+
+  const expectedBuf = Buffer.from(secret, "utf8");
+  const providedBuf = Buffer.from(provided, "utf8");
+  if (
+    expectedBuf.length === 0 ||
+    expectedBuf.length !== providedBuf.length ||
+    !crypto.timingSafeEqual(expectedBuf, providedBuf)
+  ) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  return null;
+}
 
 function parseRealScore(val: unknown): number | null {
   if (typeof val === "number" && !Number.isNaN(val)) {
@@ -20,6 +66,8 @@ function parseRealScore(val: unknown): number | null {
 export async function POST(req: NextRequest) {
   try {
     const rawBody = await req.text();
+    const authError = verifyWebhookSecret(req, rawBody);
+    if (authError) return authError;
     interface WebhookData {
       event_type?: string;
       type?: string;

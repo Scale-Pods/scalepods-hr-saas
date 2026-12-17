@@ -55,7 +55,6 @@ export interface AccountChannelIntegrationsSummary {
     templates_synced_at?: string;
     templates_summary?: WhatsAppTemplatesSummary;
     templates?: WhatsAppTemplateStatusRecord[];
-    business_id?: string;
     payment?: WabaPaymentStatus;
   };
   whatsapp_agent?: WhatsAppAgentSettings;

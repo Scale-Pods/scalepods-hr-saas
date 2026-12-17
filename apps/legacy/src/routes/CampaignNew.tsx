@@ -72,7 +72,6 @@ export function CampaignNewPage() {
   const [rounds, setRounds] = useState<RoundDraft[]>([DEFAULT_ROUND]);
   const [teamMembers, setTeamMembers] = useState<TeamMemberRow[]>([]);
   const [whatsappOn, setWhatsappOn] = useState(tierConfig.whatsapp);
-  const [voiceOn, setVoiceOn] = useState(tierConfig.voiceScreening);
 
   useEffect(() => {
     supabase

@@ -1,11 +1,10 @@
-import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
-import { getEnv } from "@/env";
 import {
   generateStandardOfferLetterText,
   isOfferTemplatePlaceholder,
   renderOfferTemplateText,
 } from "@/lib/offer-template-utils";
+import { requireAuthenticatedSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -24,14 +23,11 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const env = getEnv();
-    const serviceKey =
-      env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const adminSupabase = createClient(env.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
-      auth: { persistSession: false },
-    });
+    const authResult = await requireAuthenticatedSupabase(req);
+    if ("errorResponse" in authResult) {
+      return authResult.errorResponse;
+    }
+    const adminSupabase = authResult.supabase;
 
     interface ApplicationOfferViewLookup {
       id?: string;

@@ -1,6 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
-import { getEnv } from "@/env";
 import {
   generateStyledOfferPdf,
   getDefaultLetterheadBuffer,
@@ -18,6 +16,7 @@ import {
   extractDocumentLogoInfoFromDocxBuffer,
   extractDocumentTextFromDocxBuffer,
 } from "@/lib/offers/prune-docx-xml";
+import { requireAuthenticatedSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -53,14 +52,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const env = getEnv();
-    const serviceKey =
-      env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const adminSupabase = createClient(env.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
-      auth: { persistSession: false },
-    });
+    const authResult = await requireAuthenticatedSupabase(req);
+    if ("errorResponse" in authResult) {
+      return authResult.errorResponse;
+    }
+    const adminSupabase = authResult.supabase;
 
     let values = { ...(body.field_values || body.dynamic_variables || {}) } as Record<
       string,
@@ -377,14 +373,11 @@ export async function GET(req: NextRequest) {
       return new NextResponse("Provide application_id, candidate_id, or email", { status: 400 });
     }
 
-    const env = getEnv();
-    const serviceKey =
-      env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const adminSupabase = createClient(env.NEXT_PUBLIC_SUPABASE_URL, serviceKey, {
-      auth: { persistSession: false },
-    });
+    const authResult = await requireAuthenticatedSupabase(req);
+    if ("errorResponse" in authResult) {
+      return authResult.errorResponse;
+    }
+    const adminSupabase = authResult.supabase;
 
     interface ApplicationOfferLookup {
       id?: string;

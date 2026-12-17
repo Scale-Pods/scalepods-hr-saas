@@ -136,16 +136,16 @@ export function LegalModal({ open, onOpenChange, tab, onTabChange }: LegalModalP
                   </div>
                 ))}
 
-                {section.paragraphs?.map((p, idx) => (
-                  <p key={idx} className="text-xs text-slate-300 leading-relaxed">
+                {section.paragraphs?.map((p) => (
+                  <p key={p} className="text-xs text-slate-300 leading-relaxed">
                     {p}
                   </p>
                 ))}
 
                 {section.listItems && (
                   <ul className="list-disc pl-5 space-y-1.5 text-xs text-slate-300">
-                    {section.listItems.map((item, idx) => (
-                      <li key={idx}>{item}</li>
+                    {section.listItems.map((item) => (
+                      <li key={item}>{item}</li>
                     ))}
                   </ul>
                 )}
