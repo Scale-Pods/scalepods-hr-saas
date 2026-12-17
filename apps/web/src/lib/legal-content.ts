@@ -6,7 +6,7 @@ export interface LegalSection {
 }
 
 export interface LegalDocument {
-  id: "privacy" | "terms";
+  id: "privacy" | "terms" | "cookies";
   title: string;
   lastUpdated: string;
   intro: string;
@@ -17,7 +17,7 @@ export interface LegalDocument {
 export const PRIVACY_POLICY: LegalDocument = {
   id: "privacy",
   title: "Privacy Policy",
-  lastUpdated: "24 Oct 2026",
+  lastUpdated: "17 Dec 2026",
   intro:
     'Welcome to ScalePods ("we" or "us"). This Privacy Policy is designed to help you understand how we collect, use, disclose, and safeguard your personal information when you use our website and related services.',
   contactEmail: "info@scalepods.tech",
@@ -31,9 +31,9 @@ export const PRIVACY_POLICY: LegalDocument = {
             "We may collect personal information, such as your name, email address, and other contact details when you voluntarily provide it to us, such as when you register for an account, subscribe to newsletters, or contact us through the website.",
         },
         {
-          title: "1.2 Usage Information",
+          title: "1.2 First-Party Usage & Analytics Information",
           content:
-            "We may collect information about your use of the website, including your IP address, browser type, device information, and pages visited. This information helps us analyze trends, administer the site, and improve user experience.",
+            "Nothing is recorded before you respond to our cookie banner. If you choose 'Accept necessary', we count page visits, clicks, scroll depth, and visible time using a temporary in-memory tab ID with no visitor, user, or workspace identifier. If you choose 'Accept all', we also recognise your browser via host-only cookies and link activity to your signed-in account and workspace. We never record IP addresses, typed values, screen recordings, query strings, tokens, or email addresses in analytics, and we delete analytics events older than 180 days.",
         },
       ],
     },
@@ -56,7 +56,7 @@ export const PRIVACY_POLICY: LegalDocument = {
     {
       title: "4. Cookies and Similar Technologies",
       paragraphs: [
-        "We use cookies and similar technologies to enhance your experience on our website. You can control cookies through your browser settings, but disabling them may affect your ability to use certain features of the site.",
+        "We use strictly necessary authentication cookies to keep you signed in, plus a host-only consent cookie (hire_consent) that stores your choice for 180 days. Under 'Accept necessary', no analytics identifier cookies are set and usage is counted anonymously per tab. Under 'Accept all', we set host-only httpOnly cookies (hire_vid for 180 days and hire_sid for 30 minutes renewed on activity) to recognise your browser across visits. You can change your choice at any time using the 'Manage cookies' link in the footer or your account sidebar. See our Cookie Policy (/cookies) for full details.",
       ],
     },
     {
@@ -171,6 +171,66 @@ export const TERMS_OF_SERVICE: LegalDocument = {
       title: "10. Contact Us",
       paragraphs: [
         "If you have any questions about these Terms of Service, please contact us at info@scalepods.tech.",
+      ],
+    },
+  ],
+};
+
+export const COOKIE_POLICY: LegalDocument = {
+  id: "cookies",
+  title: "Cookie Policy",
+  lastUpdated: "17 Dec 2026",
+  intro:
+    "This Cookie Policy explains how ScalePods Hiring SaaS (scalepods.tech) uses host-only first-party cookies and first-party product analytics, and how you can manage your preferences at any time.",
+  contactEmail: "info@scalepods.tech",
+  sections: [
+    {
+      title: "1. Host-Only Isolation",
+      paragraphs: [
+        "All cookies set by this application are strictly host-only on scalepods.tech (no Domain attribute is ever set), with Path=/, SameSite=Lax, and Secure on HTTPS. They are never shared with sibling subdomains or third-party trackers.",
+      ],
+    },
+    {
+      title: "2. Cookies We Set",
+      listItems: [
+        "Authentication cookies (sb-*): Strictly necessary to keep you signed in to your ScalePods Hiring account.",
+        "hire_consent (180 days): Stores your cookie preference ('v1a1' for Accept all, 'v1a0' for Accept necessary).",
+        "hire_vid (180 days, httpOnly): Set ONLY if you choose 'Accept all'. A random UUID used to recognise your browser across visits.",
+        "hire_sid (30 minutes, httpOnly, renewed on activity): Set ONLY if you choose 'Accept all'. A random UUID representing your active session.",
+      ],
+    },
+    {
+      title: "3. What Is Recorded Under Each Choice",
+      subsections: [
+        {
+          title: "Before you choose",
+          content: "Nothing is recorded and no analytics cookies are set.",
+        },
+        {
+          title: "Accept necessary (anonymous counting)",
+          content:
+            "We record page views (with outside referrer host), clicks (and dead/rage click flags), scroll depth, and visible time on page using a random visit ID held in your tab's memory only. No visitor ID, session ID, user ID, or workspace ID is stored, and any existing hire_vid / hire_sid cookies are deleted.",
+        },
+        {
+          title: "Accept all",
+          content:
+            "Records the same interaction events plus your browser visitor ID (hire_vid), session ID (hire_sid), and, when signed in, your user ID and workspace/account ID.",
+        },
+      ],
+    },
+    {
+      title: "4. What We Never Collect",
+      listItems: [
+        "IP addresses (never stored in analytics tables or logs)",
+        "Typed values, form inputs, passwords, or table/private text",
+        "Screen recordings or session replays",
+        "Query strings, auth tokens, or email addresses in URLs or click labels (IDs and tokens in paths are replaced with ':id')",
+      ],
+    },
+    {
+      title: "5. Retention & Managing Your Choices",
+      paragraphs: [
+        "Analytics events older than 180 days are automatically deleted. You can reopen the cookie banner and switch between 'Accept necessary' and 'Accept all' at any time via the 'Manage cookies' link in the public footer or the signed-in sidebar.",
       ],
     },
   ],

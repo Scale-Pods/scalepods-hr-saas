@@ -4,6 +4,12 @@ import { getEnv } from "@/env";
 import { isProtectedPath } from "@/lib/auth-paths";
 import { shouldBlockCsrfRequest } from "@/lib/csrf-guard";
 
+function applyFramingHeaders(res: NextResponse): NextResponse {
+  res.headers.set("X-Frame-Options", "SAMEORIGIN");
+  res.headers.set("Content-Security-Policy", "frame-ancestors 'self'");
+  return res;
+}
+
 /**
  * Refreshes the Supabase session cookie on every request (so Server Components
  * always see a valid session) and bounces unauthenticated users off recruiter
@@ -96,7 +102,7 @@ export async function middleware(request: NextRequest) {
         return res;
       }
 
-      return response;
+      return applyFramingHeaders(response);
     }
 
     // Full document navigation (initial entry, browser reload):
@@ -128,7 +134,7 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  return response;
+  return applyFramingHeaders(response);
 }
 
 export const config = {

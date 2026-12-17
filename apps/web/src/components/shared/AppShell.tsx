@@ -2,10 +2,11 @@
 
 import type { Tier } from "@scalepods/core";
 import { initials, TIER_LIMITS } from "@scalepods/core";
-import { ChevronsLeft, ChevronsRight, LogOut, Menu, Search } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, Cookie, LogOut, Menu, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useConsent } from "@/components/analytics/ConsentContext";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useSession, useSignOut } from "@/features/auth/hooks";
@@ -43,6 +44,27 @@ export function AppShell({
   const toggleCollapsed = useSidebarStore((state) => state.toggle);
   const { data: session } = useSession();
   const signOut = useSignOut();
+  const { openBanner } = useConsent();
+  const [showInsights, setShowInsights] = useState(false);
+
+  const userId = session?.user?.id;
+
+  useEffect(() => {
+    if (!userId) {
+      setShowInsights(false);
+      return;
+    }
+    let active = true;
+    fetch("/api/hire/insights/access")
+      .then((r) => (r.ok ? r.json() : { allowed: false }))
+      .then((data: { allowed?: boolean }) => {
+        if (active) setShowInsights(Boolean(data?.allowed));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
   const email = session?.user?.email;
   const displayName = userName || email;
@@ -77,12 +99,24 @@ export function AppShell({
         <NavList
           pathname={pathname}
           collapsed={collapsed}
+          showInsights={showInsights}
           onNavigate={() => setMobileOpen(false)}
         />
       </div>
 
       {/* Footer */}
       <div className="border-t border-border pt-4 space-y-1">
+        <button
+          type="button"
+          onClick={() => {
+            setMobileOpen(false);
+            openBanner();
+          }}
+          className={cn("nav-item w-full text-left", collapsed && "justify-center px-2")}
+        >
+          <Cookie className="h-4 w-4 shrink-0" aria-hidden />
+          {!collapsed ? <span>Manage cookies</span> : null}
+        </button>
         <button
           type="button"
           onClick={handleSignOut}

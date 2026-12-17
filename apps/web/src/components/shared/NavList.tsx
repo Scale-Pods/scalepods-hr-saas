@@ -5,11 +5,12 @@ import Link from "next/link";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useVoiceGuide } from "@/components/voice/guide/voice-guide";
 import { cn } from "@/lib/utils";
-import { isNavItemActive, RECRUITER_NAV } from "./nav-items";
+import { INSIGHTS_NAV_ITEM, isNavItemActive, RECRUITER_NAV } from "./nav-items";
 
 export interface NavListProps {
   pathname: string;
   collapsed?: boolean;
+  showInsights?: boolean;
   onNavigate?: () => void;
 }
 
@@ -18,8 +19,14 @@ export interface NavListProps {
  * `usePathname`) so active-state rendering is trivially testable and reusable
  * in both the desktop rail and the mobile sheet.
  */
-export function NavList({ pathname, collapsed = false, onNavigate }: NavListProps) {
+export function NavList({
+  pathname,
+  collapsed = false,
+  showInsights = false,
+  onNavigate,
+}: NavListProps) {
   const { isLocked, highlight } = useVoiceGuide();
+  const items = showInsights ? [...RECRUITER_NAV, INSIGHTS_NAV_ITEM] : RECRUITER_NAV;
 
   return (
     <nav className="flex flex-col gap-1" aria-label="Primary">
@@ -28,7 +35,7 @@ export function NavList({ pathname, collapsed = false, onNavigate }: NavListProp
       ) : (
         <p className="nav-section-label">Recruiter</p>
       )}
-      {RECRUITER_NAV.map((item) => {
+      {items.map((item) => {
         const active = isNavItemActive(pathname, item);
         const locked = isLocked(item.href);
         const highlighted = highlight === item.href;

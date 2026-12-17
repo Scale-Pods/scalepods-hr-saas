@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { FolderKanban, LayoutDashboard, Settings, Zap } from "lucide-react";
+import { BarChart3, FolderKanban, LayoutDashboard, Settings, Zap } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -15,6 +15,12 @@ export const RECRUITER_NAV: NavItem[] = [
   { href: "/billing", label: "Usage & Billing", icon: Zap },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
+
+export const INSIGHTS_NAV_ITEM: NavItem = {
+  href: "/dashboard/insights",
+  label: "Insights",
+  icon: BarChart3,
+};
 
 export function isNavItemActive(pathname: string, item: NavItem): boolean {
   if (item.exact) return pathname === item.href;

@@ -4,6 +4,9 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import dynamic from "next/dynamic";
 import { ThemeProvider } from "next-themes";
 import { useEffect, useState } from "react";
+import { ConsentBanner } from "@/components/analytics/ConsentBanner";
+import { ConsentProvider } from "@/components/analytics/ConsentContext";
+import { HireTracker } from "@/components/analytics/HireTracker";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { makeQueryClient } from "@/lib/query-client";
@@ -53,7 +56,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-        <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
+        <ConsentProvider>
+          <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
+          <ConsentBanner />
+          <HireTracker />
+        </ConsentProvider>
       </ThemeProvider>
       <Toaster richColors closeButton position="top-right" />
       {process.env.NODE_ENV === "development" ? <ReactQueryDevtools initialIsOpen={false} /> : null}

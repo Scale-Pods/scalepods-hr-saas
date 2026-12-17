@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import type * as React from "react";
+import { useConsent } from "@/components/analytics/ConsentContext";
 
 interface ScalePodsFooterProps {
   onOpenLegal?: (tab: "privacy" | "terms") => void;
 }
 
 export function ScalePodsFooter({ onOpenLegal }: ScalePodsFooterProps) {
+  const { openBanner } = useConsent();
   const handleLegalClick = (e: React.MouseEvent, tab: "privacy" | "terms") => {
     if (onOpenLegal) {
       e.preventDefault();
@@ -301,6 +303,23 @@ export function ScalePodsFooter({ onOpenLegal }: ScalePodsFooterProps) {
                     >
                       Terms of Service
                     </Link>
+                  </li>
+                  <li>
+                    <Link
+                      href="/cookies"
+                      className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors font-medium text-slate-700 dark:text-slate-300"
+                    >
+                      Cookie Policy
+                    </Link>
+                  </li>
+                  <li>
+                    <button
+                      type="button"
+                      onClick={openBanner}
+                      className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors font-medium text-slate-700 dark:text-slate-300 text-left"
+                    >
+                      Manage cookies
+                    </button>
                   </li>
                 </ul>
               </div>
