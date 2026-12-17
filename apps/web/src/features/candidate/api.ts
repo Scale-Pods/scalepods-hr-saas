@@ -81,8 +81,6 @@ export async function bookSlot(payload: {
   interviewer_email?: string;
   is_reschedule?: boolean;
 }): Promise<void> {
-  const isReschedule = Boolean(payload.event_id || payload.is_reschedule);
-  const path = isReschedule ? "reschedule" : "book-slot";
   const body = {
     ...payload,
     slot_start: payload.slot_start,
@@ -90,7 +88,7 @@ export async function bookSlot(payload: {
     new_slot_start: payload.new_slot_start || payload.slot_start,
     new_slot_end: payload.new_slot_end || payload.slot_end,
   };
-  const res = await fetch(`${n8nBase()}/webhook/${path}`, {
+  const res = await fetch("/api/booking/book", {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify(body),
