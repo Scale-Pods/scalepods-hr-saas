@@ -50,8 +50,11 @@ describe("whatsapp-templates", () => {
   });
 
   it("fetches live statuses and marks uncreated templates as MISSING", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-      new Response(
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (!String(url).includes("graph.facebook.com")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response(
         JSON.stringify({
           data: [
             { id: "101", name: "interview_invite_v1", status: "APPROVED", language: "en" },
@@ -59,8 +62,8 @@ describe("whatsapp-templates", () => {
           ],
         }),
         { status: 200 },
-      ),
-    );
+      );
+    });
 
     const res = await fetchWabaTemplateStatuses({
       wabaId: "1477424443971695",
@@ -76,7 +79,10 @@ describe("whatsapp-templates", () => {
   });
 
   it("provisions only missing templates on the connected WABA", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (!String(url).includes("graph.facebook.com")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
       if (!init?.method || init.method === "GET") {
         return new Response(
           JSON.stringify({
@@ -99,7 +105,10 @@ describe("whatsapp-templates", () => {
     expect(res.summary.approved).toBe(1);
     expect(res.summary.pending).toBe(expectedToCreate);
     expect(res.summary.missing).toBe(0);
-    // 1 GET + N POSTs
-    expect(fetchMock).toHaveBeenCalledTimes(1 + expectedToCreate);
+    // 1 GET + N POSTs to Meta Graph API
+    const metaCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes("graph.facebook.com"),
+    );
+    expect(metaCalls).toHaveLength(1 + expectedToCreate);
   });
 });

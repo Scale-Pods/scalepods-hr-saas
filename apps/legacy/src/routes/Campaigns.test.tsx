@@ -66,8 +66,8 @@ describe("Campaigns", () => {
         .getAllByRole("link", { name: /Design Lead/i })
         .find((el) => el.tagName === "A")
     ).toHaveAttribute("href", "/campaigns/c2");
-    expect(screen.getByText("Active")).toBeInTheDocument();
-    expect(screen.getByText("Paused")).toBeInTheDocument();
+    expect(screen.getByText("Open")).toBeInTheDocument();
+    expect(screen.getByText("Closed")).toBeInTheDocument();
   });
 
   it("offers a path to create a first campaign when the list is empty", async () => {
