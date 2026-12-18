@@ -875,6 +875,12 @@ export function ChannelIntegrationsManager({
           </div>
 
           <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+            <Button asChild variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+              <Link href="/guide/whatsapp-setup" target="_blank" rel="noopener noreferrer">
+                <HelpCircle className="h-3.5 w-3.5" />
+                <span>Setup Guide</span>
+              </Link>
+            </Button>
             {integrations.whatsapp.connected ? (
               <Button
                 variant="outline"
