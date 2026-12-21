@@ -52,12 +52,13 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, congratulations on moving forward for the {{2}} role at {{3}}! Please book your interview slot using this link: {{4}}. We look forward to speaking with you.",
+      "Hi {{1}}, congratulations on moving forward for the {{2}} role at {{3}}!\n\nPlease book your interview slot using this link:\n{{4}}\n\nYou can review the Job Description before your interview here:\n{{5}}\n\nWe look forward to speaking with you.",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
       "Acme Corp",
       "https://scalepods.tech/book/123",
+      "https://scalepods.tech/jd/123",
     ],
   },
   {
@@ -151,12 +152,15 @@ export const SCALEPODS_WHATSAPP_TEMPLATES: readonly WhatsAppTemplateDefinition[]
     language: "en",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, congratulations on moving forward for the {{2}} role at {{3}}!\n\nYou have been invited to complete your AI-powered interview. Please access your interview room and start using the link below:\n{{4}}\n\nThis link is valid for 5 days. You will need a quiet environment, camera, and microphone. Best of luck!",
+      "Hi {{1}}, congratulations on moving forward for the {{2}} role at {{3}}!\n\nYou have been invited to complete your AI-powered interview. Please access your interview room here:\n{{4}}\n\nBefore starting, please review the Job Description and our AI Interview Guide:\nJob Description: {{5}}\nVideo Guide: {{6}}\nPDF Guide: {{7}}\n\nThis link is valid for 5 days. You will need a laptop or desktop PC, quiet environment, camera, and microphone. Best of luck!",
     exampleValues: [
       "Aarav",
       "Senior Backend Engineer",
       "Acme Corp",
       "https://scalepods.tech/interview/123",
+      "https://scalepods.tech/jd/123",
+      "https://fvjsaourhzzyvvzrgwan.supabase.co/storage/v1/object/public/Logo%27s/ai-interview-guide.mp4",
+      "https://fvjsaourhzzyvvzrgwan.supabase.co/storage/v1/object/public/Logo%27s/ai-interview-guide.pdf",
     ],
   },
   {
