@@ -582,6 +582,33 @@ export async function updateCampaignStatus(
   }
 }
 
+export async function extendCampaignClosingDate(
+  campaignId: string,
+  closingDate: string,
+  accessToken?: string,
+): Promise<CampaignsRow> {
+  const token =
+    accessToken ??
+    (supabaseBrowser()
+      ? (await supabaseBrowser().auth.getSession()).data.session?.access_token
+      : undefined);
+
+  const res = await fetch(`/api/campaigns/${campaignId}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ closing_date: closingDate }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || data.message || `Failed to extend closing date (${res.status})`);
+  }
+  return data.campaign as CampaignsRow;
+}
+
 export async function deleteCampaign(
   campaignId: string,
   accountId?: string,

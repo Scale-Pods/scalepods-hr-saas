@@ -13,6 +13,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
   DollarSign,
@@ -20,6 +21,7 @@ import {
   Loader2,
   MapPin,
   Mic,
+  Pencil,
   PhoneCall,
   PhoneOff,
   Settings2,
@@ -27,6 +29,7 @@ import {
   Trash2,
   Users,
   Volume2,
+  X,
   Zap,
 } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -61,6 +64,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useAccount } from "@/features/account/hooks";
@@ -69,6 +73,7 @@ import { deleteCampaign, reviewCandidateRound, type ViewCandidate } from "@/feat
 import {
   campaignsKey,
   useCampaignDetail,
+  useExtendCampaignClosingDate,
   useToggleCampaignStatus,
 } from "@/features/campaigns/hooks";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -90,6 +95,9 @@ export default function CampaignDetailPage() {
 
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isEditingClosingDate, setIsEditingClosingDate] = useState(false);
+  const [closingDateDraft, setClosingDateDraft] = useState("");
+  const extendClosingDate = useExtendCampaignClosingDate();
 
   // Real-time live data sync: invalidate campaign details when any related interview/round/application data updates
   useEffect(() => {
@@ -699,13 +707,111 @@ export default function CampaignDetailPage() {
           </p>
         </div>
 
-        <div className="rounded-xl border border-border/80 bg-card p-3.5 space-y-1">
-          <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
-            <Calendar className="h-3.5 w-3.5 text-cyan-500" /> Hiring Dates
-          </span>
-          <p className="text-xs font-semibold text-foreground">
-            {campaign.opening_date || "Today"} → {campaign.closing_date || "Open"}
-          </p>
+        <div className="rounded-xl border border-border/80 bg-card p-3.5 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 text-cyan-500" /> Hiring Dates
+            </span>
+            {!isEditingClosingDate && (
+              <button
+                type="button"
+                onClick={() => {
+                  let defaultNext = campaign.closing_date || "";
+                  if (campaign.closing_date) {
+                    const [y, m, d] = campaign.closing_date.split("-").map(Number);
+                    const next = new Date(y, m - 1, d + 1);
+                    defaultNext = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, "0")}-${String(next.getDate()).padStart(2, "0")}`;
+                  }
+                  setClosingDateDraft(defaultNext);
+                  setIsEditingClosingDate(true);
+                }}
+                disabled={campaign.status === "closed"}
+                title={
+                  campaign.status === "closed"
+                    ? "Reopen campaign to extend end date"
+                    : "Extend campaign end date"
+                }
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline disabled:opacity-40 disabled:no-underline disabled:cursor-not-allowed"
+              >
+                <Pencil className="h-3 w-3" />
+                Extend
+              </button>
+            )}
+          </div>
+          {isEditingClosingDate ? (
+            <div className="space-y-2 pt-0.5">
+              <div className="flex items-center gap-1.5">
+                <DatePicker
+                  value={closingDateDraft}
+                  onChange={setClosingDateDraft}
+                  minDate={(() => {
+                    if (campaign.closing_date) {
+                      const [y, m, d] = campaign.closing_date.split("-").map(Number);
+                      return new Date(y, m - 1, d + 1);
+                    }
+                    if (campaign.opening_date) {
+                      const [y, m, d] = campaign.opening_date.split("-").map(Number);
+                      return new Date(y, m - 1, d);
+                    }
+                    return new Date();
+                  })()}
+                  placeholder="Select new end date"
+                  className="h-8 text-xs rounded-lg px-2.5"
+                />
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="default"
+                  className="h-8 w-8 shrink-0"
+                  aria-label="Save new closing date"
+                  disabled={
+                    extendClosingDate.isPending ||
+                    !closingDateDraft ||
+                    (Boolean(campaign.closing_date) && closingDateDraft <= campaign.closing_date)
+                  }
+                  onClick={async () => {
+                    try {
+                      await extendClosingDate.mutateAsync({
+                        campaignId: campaign.id,
+                        closingDate: closingDateDraft,
+                        accessToken: session?.access_token,
+                      });
+                      showToast(`Campaign end date extended to ${closingDateDraft}.`, {
+                        kind: "success",
+                      });
+                      setIsEditingClosingDate(false);
+                    } catch (err) {
+                      showErrorToast(err);
+                    }
+                  }}
+                >
+                  {extendClosingDate.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-8 w-8 shrink-0"
+                  aria-label="Cancel editing closing date"
+                  disabled={extendClosingDate.isPending}
+                  onClick={() => setIsEditingClosingDate(false)}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Current: {campaign.opening_date || "Today"} → {campaign.closing_date || "Open"}
+              </p>
+            </div>
+          ) : (
+            <p className="text-xs font-semibold text-foreground">
+              {campaign.opening_date || "Today"} → {campaign.closing_date || "Open"}
+            </p>
+          )}
         </div>
 
         <div className="rounded-xl border border-border/80 bg-card p-3.5 space-y-1">

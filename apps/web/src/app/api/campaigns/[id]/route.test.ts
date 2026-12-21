@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DELETE } from "./route";
+import { DELETE, PATCH } from "./route";
 
 const mockGetUser = vi.fn();
 const mockAdminSelect = vi.fn();
@@ -40,6 +40,13 @@ vi.mock("@supabase/supabase-js", () => ({
             }),
             delete: () => ({
               eq: () => mockAdminDelete("campaigns"),
+            }),
+            update: (payload: unknown) => ({
+              eq: () => ({
+                select: () => ({
+                  single: () => mockAdminUpdate("campaigns", payload),
+                }),
+              }),
             }),
           };
         }
@@ -178,5 +185,132 @@ describe("DELETE /api/campaigns/[id]", () => {
     expect(res.status).toBe(403);
     const json = await res.json();
     expect(json.error).toMatch(/unauthorized/i);
+  });
+});
+
+describe("PATCH /api/campaigns/[id]", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("extends closing_date for an open campaign owned by the user", async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "acc_1" } },
+      error: null,
+    });
+
+    mockAdminSelect.mockImplementation((table) => {
+      if (table === "campaigns") {
+        return {
+          data: {
+            id: "camp_123",
+            account_id: "acc_1",
+            status: "open",
+            opening_date: "2026-12-01",
+            closing_date: "2026-12-31",
+            cadence_config: null,
+          },
+          error: null,
+        };
+      }
+      return { data: [], error: null };
+    });
+
+    mockAdminUpdate.mockResolvedValue({
+      data: { id: "camp_123", closing_date: "2027-01-15" },
+      error: null,
+    });
+
+    const req = new Request("http://localhost:3000/api/campaigns/camp_123", {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer test-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ closing_date: "2027-01-15" }),
+    });
+
+    const res = await PATCH(req, { params: Promise.resolve({ id: "camp_123" }) });
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.success).toBe(true);
+    expect(json.campaign.closing_date).toBe("2027-01-15");
+    expect(mockAdminUpdate).toHaveBeenCalledWith("campaigns", { closing_date: "2027-01-15" });
+  });
+
+  it("rejects decreasing or keeping the same closing_date", async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "acc_1" } },
+      error: null,
+    });
+
+    mockAdminSelect.mockImplementation((table) => {
+      if (table === "campaigns") {
+        return {
+          data: {
+            id: "camp_123",
+            account_id: "acc_1",
+            status: "open",
+            opening_date: "2026-12-01",
+            closing_date: "2026-12-31",
+            cadence_config: null,
+          },
+          error: null,
+        };
+      }
+      return { data: [], error: null };
+    });
+
+    const req = new Request("http://localhost:3000/api/campaigns/camp_123", {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer test-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ closing_date: "2026-12-25" }),
+    });
+
+    const res = await PATCH(req, { params: Promise.resolve({ id: "camp_123" }) });
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toMatch(/later than the current closing date/i);
+  });
+
+  it("rejects extending a closed campaign", async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "acc_1" } },
+      error: null,
+    });
+
+    mockAdminSelect.mockImplementation((table) => {
+      if (table === "campaigns") {
+        return {
+          data: {
+            id: "camp_123",
+            account_id: "acc_1",
+            status: "closed",
+            opening_date: "2026-12-01",
+            closing_date: "2026-12-31",
+            cadence_config: null,
+          },
+          error: null,
+        };
+      }
+      return { data: [], error: null };
+    });
+
+    const req = new Request("http://localhost:3000/api/campaigns/camp_123", {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer test-token",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ closing_date: "2027-01-15" }),
+    });
+
+    const res = await PATCH(req, { params: Promise.resolve({ id: "camp_123" }) });
+    expect(res.status).toBe(400);
+    const json = await res.json();
+    expect(json.error).toMatch(/reopen the campaign/i);
   });
 });

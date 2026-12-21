@@ -298,6 +298,113 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   }
 }
 
+function isValidIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+  const [y, m, d] = value.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const { id: campaignId } = await params;
+    if (!campaignId) {
+      return NextResponse.json({ error: "Campaign ID is required" }, { status: 400 });
+    }
+
+    const authHeader = req.headers.get("authorization");
+    const authClient = getAuthClient(authHeader);
+    const {
+      data: { user },
+      error: authErr,
+    } = await authClient.auth.getUser();
+
+    if (authErr || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = (await req.json().catch(() => null)) as { closing_date?: unknown } | null;
+    const closingDate = body?.closing_date;
+    if (!isValidIsoDate(closingDate)) {
+      return NextResponse.json(
+        { error: "A valid closing_date in YYYY-MM-DD format is required" },
+        { status: 400 },
+      );
+    }
+
+    const admin = getAdminClient();
+    const { data: campaign, error: fetchErr } = await admin
+      .from("campaigns")
+      .select("id, account_id, status, opening_date, closing_date, cadence_config")
+      .eq("id", campaignId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+    }
+
+    if (!campaign || (campaign.cadence_config as { is_deleted?: boolean } | null)?.is_deleted) {
+      return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
+    }
+
+    if (campaign.account_id !== user.id) {
+      return NextResponse.json({ error: "Unauthorized to update this campaign" }, { status: 403 });
+    }
+
+    if (campaign.status === "closed") {
+      return NextResponse.json(
+        { error: "Reopen the campaign before extending its closing date." },
+        { status: 400 },
+      );
+    }
+
+    if (campaign.opening_date && closingDate < campaign.opening_date) {
+      return NextResponse.json(
+        { error: "Closing date cannot be earlier than the opening date." },
+        { status: 400 },
+      );
+    }
+
+    if (campaign.closing_date && closingDate <= campaign.closing_date) {
+      return NextResponse.json(
+        { error: "New closing date must be later than the current closing date." },
+        { status: 400 },
+      );
+    }
+
+    const { data: updated, error: updateErr } = await admin
+      .from("campaigns")
+      .update({ closing_date: closingDate })
+      .eq("id", campaignId)
+      .select("*")
+      .single();
+
+    if (updateErr) {
+      return NextResponse.json({ error: updateErr.message }, { status: 400 });
+    }
+
+    const token = authHeader?.replace(/^Bearer\s+/i, "");
+    callWorkflow("campaigns", {
+      body: {
+        action: "update",
+        account_id: campaign.account_id,
+        campaign_id: campaignId,
+        closing_date: closingDate,
+      },
+      accessToken: token,
+    }).catch((wfErr) => {
+      console.warn("n8n closing_date update notification skipped or failed:", wfErr);
+    });
+
+    return NextResponse.json({ success: true, campaign: updated });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Internal server error";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
+
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: campaignId } = await params;

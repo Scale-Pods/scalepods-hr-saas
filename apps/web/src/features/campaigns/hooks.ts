@@ -1,7 +1,13 @@
 "use client";
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteCampaign, fetchCampaignDetail, fetchCampaigns, updateCampaignStatus } from "./api";
+import {
+  deleteCampaign,
+  extendCampaignClosingDate,
+  fetchCampaignDetail,
+  fetchCampaigns,
+  updateCampaignStatus,
+} from "./api";
 
 export const campaignsKey = ["campaigns", "list"] as const;
 
@@ -79,6 +85,25 @@ export function useUpdateCampaignStatus() {
       accountId?: string;
       accessToken?: string;
     }) => updateCampaignStatus(campaignId, newStatus, accountId, accessToken),
+    onSuccess: (_, { campaignId }) => {
+      queryClient.invalidateQueries({ queryKey: ["campaigns", "detail", campaignId] });
+      queryClient.invalidateQueries({ queryKey: campaignsKey });
+    },
+  });
+}
+
+export function useExtendCampaignClosingDate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      campaignId,
+      closingDate,
+      accessToken,
+    }: {
+      campaignId: string;
+      closingDate: string;
+      accessToken?: string;
+    }) => extendCampaignClosingDate(campaignId, closingDate, accessToken),
     onSuccess: (_, { campaignId }) => {
       queryClient.invalidateQueries({ queryKey: ["campaigns", "detail", campaignId] });
       queryClient.invalidateQueries({ queryKey: campaignsKey });
