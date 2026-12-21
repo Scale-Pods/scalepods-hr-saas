@@ -131,6 +131,11 @@ export default async function CandidateJobDescriptionPage({
       ? `/book/${roundInstanceId}?tok=${encodeURIComponent(token)}`
       : null;
   const actionLabel = isSessionValid ? "Go to AI Interview" : "Book Interview Slot";
+  const normalizedLocation = campaign.location?.trim() || "";
+  const normalizedArrangement = campaign.work_arrangement?.replace(/_/g, " ").trim() || "";
+  const showArrangement =
+    Boolean(normalizedArrangement) &&
+    normalizedArrangement.toLowerCase() !== normalizedLocation.toLowerCase();
 
   return (
     <div className="space-y-6">
@@ -143,16 +148,16 @@ export default async function CandidateJobDescriptionPage({
             <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
               {campaign.name}
             </h1>
-            {(campaign.location || campaign.work_arrangement) && (
+            {(normalizedLocation || showArrangement) && (
               <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                {campaign.location && (
+                {normalizedLocation && (
                   <span className="rounded-full border border-border bg-muted/50 px-2.5 py-0.5">
-                    {campaign.location}
+                    {normalizedLocation}
                   </span>
                 )}
-                {campaign.work_arrangement && (
+                {showArrangement && (
                   <span className="rounded-full border border-border bg-muted/50 px-2.5 py-0.5 capitalize">
-                    {campaign.work_arrangement.replace(/_/g, " ")}
+                    {normalizedArrangement}
                   </span>
                 )}
               </div>
