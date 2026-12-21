@@ -740,72 +740,75 @@ export default function CampaignDetailPage() {
           </div>
           {isEditingClosingDate ? (
             <div className="space-y-2 pt-0.5">
-              <div className="flex items-center gap-1.5">
-                <DatePicker
-                  value={closingDateDraft}
-                  onChange={setClosingDateDraft}
-                  minDate={(() => {
-                    if (campaign.closing_date) {
-                      const [y, m, d] = campaign.closing_date.split("-").map(Number);
-                      return new Date(y, m - 1, d + 1);
-                    }
-                    if (campaign.opening_date) {
-                      const [y, m, d] = campaign.opening_date.split("-").map(Number);
-                      return new Date(y, m - 1, d);
-                    }
-                    return new Date();
-                  })()}
-                  placeholder="Select new end date"
-                  className="h-8 text-xs rounded-lg px-2.5"
-                />
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 shrink-0"
-                  aria-label="Save new closing date"
-                  disabled={
-                    extendClosingDate.isPending ||
-                    !closingDateDraft ||
-                    (Boolean(campaign.closing_date) && closingDateDraft <= campaign.closing_date)
+              <DatePicker
+                value={closingDateDraft}
+                onChange={setClosingDateDraft}
+                minDate={(() => {
+                  if (campaign.closing_date) {
+                    const [y, m, d] = campaign.closing_date.split("-").map(Number);
+                    return new Date(y, m - 1, d + 1);
                   }
-                  onClick={async () => {
-                    try {
-                      await extendClosingDate.mutateAsync({
-                        campaignId: campaign.id,
-                        closingDate: closingDateDraft,
-                        accessToken: session?.access_token,
-                      });
-                      showToast(`Campaign end date extended to ${closingDateDraft}.`, {
-                        kind: "success",
-                      });
-                      setIsEditingClosingDate(false);
-                    } catch (err) {
-                      showErrorToast(err);
+                  if (campaign.opening_date) {
+                    const [y, m, d] = campaign.opening_date.split("-").map(Number);
+                    return new Date(y, m - 1, d);
+                  }
+                  return new Date();
+                })()}
+                placeholder="Select new end date"
+                className="h-8 w-full text-xs rounded-lg px-2.5"
+              />
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10px] text-muted-foreground truncate">
+                  Current: {campaign.opening_date || "Today"} → {campaign.closing_date || "Open"}
+                </p>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="default"
+                    className="h-7 px-2.5 text-[11px] gap-1"
+                    aria-label="Save new closing date"
+                    disabled={
+                      extendClosingDate.isPending ||
+                      !closingDateDraft ||
+                      (Boolean(campaign.closing_date) && closingDateDraft <= campaign.closing_date)
                     }
-                  }}
-                >
-                  {extendClosingDate.isPending ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Check className="h-3.5 w-3.5" />
-                  )}
-                </Button>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="h-8 w-8 shrink-0"
-                  aria-label="Cancel editing closing date"
-                  disabled={extendClosingDate.isPending}
-                  onClick={() => setIsEditingClosingDate(false)}
-                >
-                  <X className="h-3.5 w-3.5" />
-                </Button>
+                    onClick={async () => {
+                      try {
+                        await extendClosingDate.mutateAsync({
+                          campaignId: campaign.id,
+                          closingDate: closingDateDraft,
+                          accessToken: session?.access_token,
+                        });
+                        showToast(`Campaign end date extended to ${closingDateDraft}.`, {
+                          kind: "success",
+                        });
+                        setIsEditingClosingDate(false);
+                      } catch (err) {
+                        showErrorToast(err);
+                      }
+                    }}
+                  >
+                    {extendClosingDate.isPending ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Check className="h-3 w-3" />
+                    )}
+                    Save
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-[11px]"
+                    aria-label="Cancel editing closing date"
+                    disabled={extendClosingDate.isPending}
+                    onClick={() => setIsEditingClosingDate(false)}
+                  >
+                    <X className="h-3 w-3" />
+                  </Button>
+                </div>
               </div>
-              <p className="text-[10px] text-muted-foreground">
-                Current: {campaign.opening_date || "Today"} → {campaign.closing_date || "Open"}
-              </p>
             </div>
           ) : (
             <p className="text-xs font-semibold text-foreground">
