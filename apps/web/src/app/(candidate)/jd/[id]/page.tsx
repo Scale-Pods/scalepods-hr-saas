@@ -42,7 +42,7 @@ export default async function CandidateJobDescriptionPage({
 
   const admin = getAdminSupabase();
 
-  const [{ data: isBookingValid }, { data: isSessionValid }] = await Promise.all([
+  const [{ data: isBookingValid }, { data: directSessionValid }] = await Promise.all([
     admin.rpc("candidate_token_valid", {
       p_token: token,
       p_resource_type: "booking",
@@ -54,6 +54,34 @@ export default async function CandidateJobDescriptionPage({
       p_resource_id: id,
     }),
   ]);
+
+  let isSessionValid = Boolean(directSessionValid);
+  let resolvedSessionId: string | null = isSessionValid ? id : null;
+  let roundInstanceId: string | null = isBookingValid ? id : null;
+
+  // Fallback: if URL used round_instance_id while token was issued for the session_id
+  if (!isBookingValid && !isSessionValid) {
+    const { data: sessionByRi } = await admin
+      .from("interview_sessions")
+      .select("id")
+      .eq("round_instance_id", id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (sessionByRi?.id) {
+      const { data: riSessionValid } = await admin.rpc("candidate_token_valid", {
+        p_token: token,
+        p_resource_type: "session",
+        p_resource_id: sessionByRi.id,
+      });
+      if (riSessionValid) {
+        isSessionValid = true;
+        resolvedSessionId = sessionByRi.id;
+        roundInstanceId = id;
+      }
+    }
+  }
 
   if (!isBookingValid && !isSessionValid) {
     return (
@@ -67,15 +95,14 @@ export default async function CandidateJobDescriptionPage({
     );
   }
 
-  let roundInstanceId: string | null = isBookingValid ? id : null;
   let roundType: string | null = null;
   let campaignId: string | null = null;
 
-  if (isSessionValid) {
+  if (isSessionValid && !roundInstanceId && resolvedSessionId) {
     const { data: sessionRow } = await admin
       .from("interview_sessions")
       .select("round_instance_id")
-      .eq("id", id)
+      .eq("id", resolvedSessionId)
       .maybeSingle();
     if (sessionRow?.round_instance_id) {
       roundInstanceId = sessionRow.round_instance_id;
@@ -126,7 +153,7 @@ export default async function CandidateJobDescriptionPage({
   const companyName = accountObj?.company_name || accountObj?.name || "Hiring Team";
 
   const actionHref = isSessionValid
-    ? `/interview/${id}?tok=${encodeURIComponent(token)}`
+    ? `/interview/${resolvedSessionId || id}?tok=${encodeURIComponent(token)}`
     : roundType === "human_interview" && roundInstanceId
       ? `/book/${roundInstanceId}?tok=${encodeURIComponent(token)}`
       : null;
