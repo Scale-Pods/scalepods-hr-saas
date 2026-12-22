@@ -25,6 +25,14 @@ import { toast } from "sonner";
 import { WhatsAppChatPanel } from "@/components/candidates/WhatsAppChatPanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
 import {
   WHATSAPP_BUSINESS_VERTICALS,
@@ -623,41 +631,39 @@ export function WhatsAppDashboard({
 
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5 text-xs">
-                <label htmlFor="wa-filter-start" className="text-muted-foreground">
-                  From
-                </label>
-                <input
+                <span className="text-muted-foreground">From</span>
+                <DatePicker
                   id="wa-filter-start"
-                  type="date"
                   value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+                  onChange={setStartDate}
+                  className="h-8 w-36 rounded-lg text-xs"
                 />
               </div>
               <div className="flex items-center gap-1.5 text-xs">
-                <label htmlFor="wa-filter-end" className="text-muted-foreground">
-                  To
-                </label>
-                <input
+                <span className="text-muted-foreground">To</span>
+                <DatePicker
                   id="wa-filter-end"
-                  type="date"
                   value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="h-8 rounded-md border border-border bg-background px-2 text-xs"
+                  onChange={setEndDate}
+                  className="h-8 w-36 rounded-lg text-xs"
                 />
               </div>
-              <select
+              <Select
                 value={directionFilter}
-                onChange={(e) =>
-                  setDirectionFilter(e.target.value as "all" | "inbound" | "outbound" | "failed")
+                onValueChange={(v) =>
+                  setDirectionFilter(v as "all" | "inbound" | "outbound" | "failed")
                 }
-                className="h-8 rounded-md border border-border bg-background px-2 text-xs"
               >
-                <option value="all">All Messages</option>
-                <option value="inbound">Candidate Replies Only</option>
-                <option value="outbound">Outbound Only</option>
-                <option value="failed">Failed Only</option>
-              </select>
+                <SelectTrigger size="sm" className="w-44 rounded-lg text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Messages</SelectItem>
+                  <SelectItem value="inbound">Candidate Replies Only</SelectItem>
+                  <SelectItem value="outbound">Outbound Only</SelectItem>
+                  <SelectItem value="failed">Failed Only</SelectItem>
+                </SelectContent>
+              </Select>
               <Button
                 type="button"
                 variant="outline"
@@ -840,17 +846,18 @@ export function WhatsAppDashboard({
                     onChange={(e) => setTemplateSearch(e.target.value)}
                     className="h-8 w-56 rounded-md border border-border bg-background px-2.5 text-xs"
                   />
-                  <select
-                    value={templateStatusFilter}
-                    onChange={(e) => setTemplateStatusFilter(e.target.value)}
-                    className="h-8 rounded-md border border-border bg-background px-2 text-xs"
-                  >
-                    <option value="ALL">All Statuses</option>
-                    <option value="APPROVED">Approved</option>
-                    <option value="PENDING">Pending</option>
-                    <option value="REJECTED">Rejected</option>
-                    <option value="MISSING">Missing</option>
-                  </select>
+                  <Select value={templateStatusFilter} onValueChange={setTemplateStatusFilter}>
+                    <SelectTrigger size="sm" className="w-36 rounded-lg text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">All Statuses</SelectItem>
+                      <SelectItem value="APPROVED">Approved</SelectItem>
+                      <SelectItem value="PENDING">Pending</SelectItem>
+                      <SelectItem value="REJECTED">Rejected</SelectItem>
+                      <SelectItem value="MISSING">Missing</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Button
@@ -935,79 +942,91 @@ export function WhatsAppDashboard({
                           />
                         </div>
                         <div>
-                          <label
-                            htmlFor="wa-dash-cat"
-                            className="block text-[11px] text-muted-foreground mb-1"
-                          >
+                          <span className="block text-[11px] text-muted-foreground mb-1">
                             Category
-                          </label>
-                          <select
-                            id="wa-dash-cat"
+                          </span>
+                          <Select
                             value={customCategory}
-                            onChange={(e) =>
-                              setCustomCategory(
-                                e.target.value as "UTILITY" | "MARKETING" | "AUTHENTICATION",
-                              )
+                            onValueChange={(v) =>
+                              setCustomCategory(v as "UTILITY" | "MARKETING" | "AUTHENTICATION")
                             }
-                            className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
                           >
-                            <option value="UTILITY">UTILITY</option>
-                            <option value="MARKETING">MARKETING</option>
-                            <option value="AUTHENTICATION">AUTHENTICATION (OTP)</option>
-                          </select>
+                            <SelectTrigger size="sm" className="rounded-lg text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="UTILITY">UTILITY</SelectItem>
+                              <SelectItem value="MARKETING">MARKETING</SelectItem>
+                              <SelectItem value="AUTHENTICATION">AUTHENTICATION (OTP)</SelectItem>
+                            </SelectContent>
+                          </Select>
                         </div>
                         <div>
-                          <label
-                            htmlFor="wa-dash-lang"
-                            className="block text-[11px] text-muted-foreground mb-1"
-                          >
+                          <span className="block text-[11px] text-muted-foreground mb-1">
                             Language
-                          </label>
-                          <select
-                            id="wa-dash-lang"
+                          </span>
+                          <Select
                             disabled={Boolean(editingTemplateId)}
                             value={customLanguage}
-                            onChange={(e) => setCustomLanguage(e.target.value)}
-                            className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs disabled:opacity-60"
+                            onValueChange={setCustomLanguage}
                           >
-                            {WHATSAPP_TEMPLATE_LANGUAGES.map((l) => (
-                              <option key={l.code} value={l.code}>
-                                {l.label}
-                              </option>
-                            ))}
-                          </select>
+                            <SelectTrigger size="sm" className="rounded-lg text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {WHATSAPP_TEMPLATE_LANGUAGES.map((l) => (
+                                <SelectItem key={l.code} value={l.code}>
+                                  {l.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                         </div>
                       </div>
 
                       {!editingTemplateId && (
                         <div>
-                          <label
-                            htmlFor="wa-dash-stage"
-                            className="block text-[11px] text-muted-foreground mb-1"
-                          >
+                          <span className="block text-[11px] text-muted-foreground mb-1">
                             Assign to Hiring Stage (optional)
-                          </label>
-                          <select
-                            id="wa-dash-stage"
-                            value={customStage}
-                            onChange={(e) => setCustomStage(e.target.value)}
-                            className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
+                          </span>
+                          <Select
+                            value={customStage || "__none__"}
+                            onValueChange={(v) => setCustomStage(v === "__none__" ? "" : v)}
                           >
-                            <option value="">None (Standalone template)</option>
-                            <option value="interview_invite">Interview Invite</option>
-                            <option value="booking_reminder_day1">Booking Reminder (Day 1)</option>
-                            <option value="booking_reminder_day3">Booking Reminder (Day 3)</option>
-                            <option value="booking_final_notice">Booking Final Notice</option>
-                            <option value="pre_interview_24h">Pre-Interview (24h Reminder)</option>
-                            <option value="interview_link_today">Interview Link Today</option>
-                            <option value="assignment_issued">Assignment Issued</option>
-                            <option value="assignment_reminder_24h">
-                              Assignment Reminder (24h)
-                            </option>
-                            <option value="ai_interview_invite">AI Interview Invite</option>
-                            <option value="result_next_round">Result: Next Round</option>
-                            <option value="result_not_selected">Result: Not Selected</option>
-                          </select>
+                            <SelectTrigger size="sm" className="rounded-lg text-xs">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none__">None (Standalone template)</SelectItem>
+                              <SelectItem value="interview_invite">Interview Invite</SelectItem>
+                              <SelectItem value="booking_reminder_day1">
+                                Booking Reminder (Day 1)
+                              </SelectItem>
+                              <SelectItem value="booking_reminder_day3">
+                                Booking Reminder (Day 3)
+                              </SelectItem>
+                              <SelectItem value="booking_final_notice">
+                                Booking Final Notice
+                              </SelectItem>
+                              <SelectItem value="pre_interview_24h">
+                                Pre-Interview (24h Reminder)
+                              </SelectItem>
+                              <SelectItem value="interview_link_today">
+                                Interview Link Today
+                              </SelectItem>
+                              <SelectItem value="assignment_issued">Assignment Issued</SelectItem>
+                              <SelectItem value="assignment_reminder_24h">
+                                Assignment Reminder (24h)
+                              </SelectItem>
+                              <SelectItem value="ai_interview_invite">
+                                AI Interview Invite
+                              </SelectItem>
+                              <SelectItem value="result_next_round">Result: Next Round</SelectItem>
+                              <SelectItem value="result_not_selected">
+                                Result: Not Selected
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
                         </div>
                       )}
 
@@ -1037,28 +1056,26 @@ export function WhatsAppDashboard({
                         <>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                             <div>
-                              <label
-                                htmlFor="wa-dash-hdr"
-                                className="block text-[11px] text-muted-foreground mb-1"
-                              >
+                              <span className="block text-[11px] text-muted-foreground mb-1">
                                 Header
-                              </label>
-                              <select
-                                id="wa-dash-hdr"
+                              </span>
+                              <Select
                                 value={customHeaderFormat}
-                                onChange={(e) =>
-                                  setCustomHeaderFormat(
-                                    e.target.value as WhatsAppTemplateHeaderFormat,
-                                  )
+                                onValueChange={(v) =>
+                                  setCustomHeaderFormat(v as WhatsAppTemplateHeaderFormat)
                                 }
-                                className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
                               >
-                                <option value="NONE">None</option>
-                                <option value="TEXT">Text</option>
-                                <option value="IMAGE">Image</option>
-                                <option value="VIDEO">Video</option>
-                                <option value="DOCUMENT">Document (PDF)</option>
-                              </select>
+                                <SelectTrigger size="sm" className="rounded-lg text-xs">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="NONE">None</SelectItem>
+                                  <SelectItem value="TEXT">Text</SelectItem>
+                                  <SelectItem value="IMAGE">Image</SelectItem>
+                                  <SelectItem value="VIDEO">Video</SelectItem>
+                                  <SelectItem value="DOCUMENT">Document (PDF)</SelectItem>
+                                </SelectContent>
+                              </Select>
                             </div>
                             {customHeaderFormat === "TEXT" && (
                               <>
@@ -1433,24 +1450,24 @@ export function WhatsAppDashboard({
               />
             </div>
             <div>
-              <label
-                htmlFor="dash-prof-vert"
-                className="block text-[11px] text-muted-foreground mb-1"
-              >
+              <span className="block text-[11px] text-muted-foreground mb-1">
                 Industry Vertical
-              </label>
-              <select
-                id="dash-prof-vert"
+              </span>
+              <Select
                 value={profile.vertical || "PROF_SERVICES"}
-                onChange={(e) => setProfile((p) => ({ ...p, vertical: e.target.value }))}
-                className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
+                onValueChange={(v) => setProfile((p) => ({ ...p, vertical: v }))}
               >
-                {WHATSAPP_BUSINESS_VERTICALS.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger size="sm" className="rounded-lg text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {WHATSAPP_BUSINESS_VERTICALS.map((v) => (
+                    <SelectItem key={v} value={v}>
+                      {v}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="sm:col-span-2 flex justify-end">
               <Button type="submit" size="sm" disabled={savingProfile}>
