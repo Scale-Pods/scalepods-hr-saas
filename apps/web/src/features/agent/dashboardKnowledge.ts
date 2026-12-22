@@ -77,6 +77,18 @@ export const PLATFORM_KNOWLEDGE = {
       "Practical Assignments: Configurable project briefs, deadline countdowns, and automated AI scoring upon submission.",
     ],
   },
+  whatsapp: {
+    title: "WhatsApp Business Integration & Dashboard",
+    summary:
+      "Connect your company WhatsApp Business Account via Meta Embedded Signup, view date-filtered candidate replies, build/edit Meta templates, monitor number health, and run WhatsApp Flows.",
+    steps: [
+      "1. Connect in Settings (/settings): Under Channel Identities & Integrations -> WhatsApp Business Channel, click Connect WhatsApp Business and complete Meta Embedded Signup (Growth+ plans).",
+      "2. Open WhatsApp Dashboard (/whatsapp): Click Open Dashboard on the WhatsApp card in Settings.",
+      "3. View Replies & Filter by Date: In Overview & Replies, pick Today, Last 7 Days, Last 30 Days, or custom From/To dates and filter by Candidate Replies Only. Click Reply Here to respond inline.",
+      "4. Create or Edit Meta Templates: In the Templates tab, click + New Template (supports Text/Image/Video/PDF Headers, Body variables, Footers, Buttons, Authentication OTP, and Live Preview) or click Edit on any existing template with a Meta ID.",
+      "5. Number Health & Flows: Check Meta Quality Rating (GREEN/YELLOW/RED), update your WhatsApp Business Profile, and publish prebuilt Candidate Screening or Slot Picker Flows.",
+    ],
+  },
   offers: {
     title: "Offer AI Generation & Dispatch",
     summary:
@@ -150,6 +162,38 @@ export function getScalePodsDashboardAnswer(message: string): DashboardAgentResp
           href: "https://wa.me/919867271848",
           isExternal: true,
         },
+      ],
+    };
+  }
+
+  const isWhatsAppQuery =
+    q.includes("whatsapp") ||
+    q.includes("waba") ||
+    q.includes("meta template") ||
+    q.includes("24h") ||
+    q.includes("24-hour") ||
+    q.includes("embedded signup") ||
+    (q.includes("template") && !q.includes("offer")) ||
+    (q.includes("replies") && !q.includes("email"));
+
+  if (isWhatsAppQuery) {
+    return {
+      reply:
+        "### WhatsApp Business Integration & Dashboard\n\n" +
+        "1. **Connect Your Number:** Go to **Settings** (`/settings`) → **WhatsApp Business Channel** and click **Connect WhatsApp Business** to link your WABA via Meta Embedded Signup (Growth & Enterprise plans; otherwise ScalePods uses the managed fallback line).\n" +
+        "2. **View Replies & Filter by Date:** Click **Open Dashboard** on the WhatsApp card in Settings (opens `/whatsapp`). In **Overview & Replies**, filter by **Today / 7d / 30d / custom From–To dates** and **Candidate Replies Only**, then click **Reply Here** to chat inline or send an approved template if the 24-hour window is closed.\n" +
+        "3. **Create or Edit Templates:** In the **Templates** tab on `/whatsapp`, click **+ New Template** (supports Text/Image/Video/PDF Headers, Body variables, Footers, Buttons, Authentication OTP, and Live Preview) or click **Edit** on any existing template.\n" +
+        "4. **Health, Profile & Flows:** Check your Meta Quality Rating (`GREEN`/`YELLOW`/`RED`), edit your Business Profile, and publish prebuilt **WhatsApp Flows** (Screening & Slot Picker) from the other tabs.\n" +
+        "5. **AI Reply Agent:** Toggle **WhatsApp AI Reply Agent** in Settings and upload FAQ/JD knowledge documents for automated 24-hour window replies.",
+      suggestions: [
+        "Where do I see WhatsApp replies?",
+        "How do I edit a WhatsApp template?",
+        "How does the 24-hour WhatsApp window work?",
+      ],
+      actionButtons: [
+        { label: "Open WhatsApp Dashboard", href: "/whatsapp" },
+        { label: "WhatsApp Settings", href: "/settings" },
+        { label: "Setup Guide", href: "/guide/whatsapp-setup" },
       ],
     };
   }
@@ -346,6 +390,7 @@ export function getScalePodsDashboardAnswer(message: string): DashboardAgentResp
       "I am your **ScalePods Talent Intelligence Assistant**. I can help you with anything inside this dashboard, including:\n\n" +
       "- Creating and managing **Hiring Campaigns**\n" +
       "- Configuring **DialNexa AI Voice screening calls**\n" +
+      "- Managing **WhatsApp Business, Replies & Meta Templates**\n" +
       "- Running **AI Resume Screening** and reviewing candidate scores\n" +
       "- Generating and sending **AI Offer Letters**\n" +
       "- Managing your **Subscription Plan & Billing**\n\n" +

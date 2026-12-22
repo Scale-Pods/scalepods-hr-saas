@@ -30,4 +30,11 @@ describe("DialNexa settings help & dashboard knowledge", () => {
     expect(res.reply).toContain("Post-Call Analysis");
     expect(buildDialnexaKnowledgeSummary()).toContain("Voicemail Detection");
   });
+
+  it("answers WhatsApp Dashboard, replies, and template questions", () => {
+    const res = getScalePodsDashboardAnswer("where do i see whatsapp replies and edit templates?");
+    expect(res.reply).toContain("/whatsapp");
+    expect(res.reply).toContain("Overview & Replies");
+    expect(res.actionButtons?.some((b) => b.href === "/whatsapp")).toBe(true);
+  });
 });
