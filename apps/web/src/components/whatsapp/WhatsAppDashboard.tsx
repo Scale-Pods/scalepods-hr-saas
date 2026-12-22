@@ -963,8 +963,8 @@ export function WhatsAppDashboard({
                                   </TooltipTrigger>
                                   <TooltipContent
                                     side="right"
-                                    sideOffset={8}
-                                    className="z-[70] max-w-xs leading-relaxed"
+                                    sideOffset={14}
+                                    className="z-[70] max-w-xs bg-popover text-popover-foreground border border-border shadow-xl rounded-xl p-2.5 leading-relaxed"
                                   >
                                     Transactional updates tied to an active application, such as
                                     interview invites, slot reminders, or status changes. Lower Meta
@@ -977,8 +977,8 @@ export function WhatsAppDashboard({
                                   </TooltipTrigger>
                                   <TooltipContent
                                     side="right"
-                                    sideOffset={8}
-                                    className="z-[70] max-w-xs leading-relaxed"
+                                    sideOffset={14}
+                                    className="z-[70] max-w-xs bg-popover text-popover-foreground border border-border shadow-xl rounded-xl p-2.5 leading-relaxed"
                                   >
                                     Promotional outreach, talent-pool re-engagement, or new-role
                                     announcements not tied to an active stage. Use when inviting
@@ -993,8 +993,8 @@ export function WhatsAppDashboard({
                                   </TooltipTrigger>
                                   <TooltipContent
                                     side="right"
-                                    sideOffset={8}
-                                    className="z-[70] max-w-xs leading-relaxed"
+                                    sideOffset={14}
+                                    className="z-[70] max-w-xs bg-popover text-popover-foreground border border-border shadow-xl rounded-xl p-2.5 leading-relaxed"
                                   >
                                     One-time passcodes and verification codes using Meta&apos;s
                                     fixed security copy and a Copy Code button. Use for candidate
@@ -1120,8 +1120,8 @@ export function WhatsAppDashboard({
                                       </TooltipTrigger>
                                       <TooltipContent
                                         side="right"
-                                        sideOffset={8}
-                                        className="z-[70] max-w-xs leading-relaxed"
+                                        sideOffset={14}
+                                        className="z-[70] max-w-xs bg-popover text-popover-foreground border border-border shadow-xl rounded-xl p-2.5 leading-relaxed"
                                       >
                                         Standard text-only message with no top banner or media
                                         attachment. Best for fast, lightweight reminders and
@@ -1134,8 +1134,8 @@ export function WhatsAppDashboard({
                                       </TooltipTrigger>
                                       <TooltipContent
                                         side="right"
-                                        sideOffset={8}
-                                        className="z-[70] max-w-xs leading-relaxed"
+                                        sideOffset={14}
+                                        className="z-[70] max-w-xs bg-popover text-popover-foreground border border-border shadow-xl rounded-xl p-2.5 leading-relaxed"
                                       >
                                         Bold title line (up to 60 characters) displayed above the
                                         message body. Use to highlight the company name or round
@@ -1148,8 +1148,8 @@ export function WhatsAppDashboard({
                                       </TooltipTrigger>
                                       <TooltipContent
                                         side="right"
-                                        sideOffset={8}
-                                        className="z-[70] max-w-xs leading-relaxed"
+                                        sideOffset={14}
+                                        className="z-[70] max-w-xs bg-popover text-popover-foreground border border-border shadow-xl rounded-xl p-2.5 leading-relaxed"
                                       >
                                         Displays a PNG or JPEG banner above the message (requires a
                                         sample upload for Meta review). Use for branded welcome
@@ -1162,8 +1162,8 @@ export function WhatsAppDashboard({
                                       </TooltipTrigger>
                                       <TooltipContent
                                         side="right"
-                                        sideOffset={8}
-                                        className="z-[70] max-w-xs leading-relaxed"
+                                        sideOffset={14}
+                                        className="z-[70] max-w-xs bg-popover text-popover-foreground border border-border shadow-xl rounded-xl p-2.5 leading-relaxed"
                                       >
                                         Plays an MP4 video clip at the top of the message (requires
                                         a sample upload for Meta review). Use for short recruiter
@@ -1176,8 +1176,8 @@ export function WhatsAppDashboard({
                                       </TooltipTrigger>
                                       <TooltipContent
                                         side="right"
-                                        sideOffset={8}
-                                        className="z-[70] max-w-xs leading-relaxed"
+                                        sideOffset={14}
+                                        className="z-[70] max-w-xs bg-popover text-popover-foreground border border-border shadow-xl rounded-xl p-2.5 leading-relaxed"
                                       >
                                         Attaches a downloadable PDF above the message (requires a
                                         sample upload for Meta review). Use for Job Descriptions,
