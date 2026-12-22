@@ -80,7 +80,9 @@ export function RoundStepper({
               </span>
             ) : null}
           </div>
-          {n < numberOfRounds ? <span className="text-muted-foreground">→</span> : null}
+          <span className="text-muted-foreground" aria-hidden>
+            →
+          </span>
         </li>
       ))}
       <li className="flex shrink-0 items-center gap-1.5 rounded-full border border-success/40 bg-success/10 px-2.5 py-1">
