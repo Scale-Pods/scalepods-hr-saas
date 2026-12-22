@@ -35,6 +35,31 @@ export async function GET(req: NextRequest) {
 
   const { searchParams } = new URL(req.url);
   const days = Math.min(90, Math.max(1, Number(searchParams.get("days")) || 30));
+  const startDateParam = searchParams.get("startDate");
+  const endDateParam = searchParams.get("endDate");
+  const directionFilter = (searchParams.get("direction") || "all").toLowerCase();
+
+  let startSec = Math.floor(Date.now() / 1000) - days * 86400;
+  let endSec = Math.floor(Date.now() / 1000);
+
+  if (startDateParam) {
+    const parsedStart = new Date(`${startDateParam}T00:00:00.000Z`).getTime();
+    if (!Number.isNaN(parsedStart)) {
+      startSec = Math.floor(parsedStart / 1000);
+    }
+  }
+  if (endDateParam) {
+    const parsedEnd = new Date(`${endDateParam}T23:59:59.999Z`).getTime();
+    if (!Number.isNaN(parsedEnd)) {
+      endSec = Math.floor(parsedEnd / 1000);
+    }
+  }
+  if (endSec < startSec) {
+    endSec = startSec + 86400;
+  }
+
+  const sinceIso = new Date(startSec * 1000).toISOString();
+  const untilIso = new Date(endSec * 1000).toISOString();
 
   const env = getEnv();
   const serviceKey =
@@ -53,17 +78,18 @@ export async function GET(req: NextRequest) {
     .eq("status", "active")
     .maybeSingle();
 
-  const endSec = Math.floor(Date.now() / 1000);
-  const startSec = endSec - days * 86400;
-  const sinceIso = new Date(startSec * 1000).toISOString();
-
-  // 1. Local outreach_log summary (always available)
+  // 1. Local outreach_log summary + message feed
   const { data: logs } = await adminClient
     .from("outreach_log")
-    .select("direction, delivery_state")
+    .select(
+      "id, candidate_id, application_id, direction, stage, message_type, delivery_state, message_body, sent_at, recipient, fallback_used, metadata",
+    )
     .eq("account_id", user.id)
     .eq("channel", "whatsapp")
-    .gte("sent_at", sinceIso);
+    .gte("sent_at", sinceIso)
+    .lte("sent_at", untilIso)
+    .order("sent_at", { ascending: false })
+    .limit(500);
 
   const localCounts = {
     outbound: 0,
@@ -72,12 +98,20 @@ export async function GET(req: NextRequest) {
     read: 0,
     failed: 0,
   };
+
+  const filteredLogs: NonNullable<typeof logs> = [];
   for (const log of logs || []) {
-    if (log.direction === "inbound" || log.delivery_state === "received") {
+    const isInbound =
+      log.direction === "inbound" ||
+      log.delivery_state === "received" ||
+      log.stage === "candidate_reply" ||
+      log.stage === "candidate_quick_reply";
+    const state = String(log.delivery_state || "").toLowerCase();
+
+    if (isInbound) {
       localCounts.inbound += 1;
     } else {
       localCounts.outbound += 1;
-      const state = String(log.delivery_state || "").toLowerCase();
       if (state === "delivered") localCounts.delivered += 1;
       if (state === "read") {
         localCounts.delivered += 1;
@@ -85,7 +119,48 @@ export async function GET(req: NextRequest) {
       }
       if (state === "failed" || state === "bounced") localCounts.failed += 1;
     }
+
+    if (
+      directionFilter === "all" ||
+      (directionFilter === "inbound" && isInbound) ||
+      (directionFilter === "outbound" && !isInbound) ||
+      (directionFilter === "failed" && (state === "failed" || state === "bounced"))
+    ) {
+      if (filteredLogs.length < 100) {
+        filteredLogs.push(log);
+      }
+    }
   }
+
+  // Enrich with candidate names & phones
+  const candidateIds = Array.from(
+    new Set(filteredLogs.map((l) => l.candidate_id).filter((id): id is string => Boolean(id))),
+  );
+  const candidateMap = new Map<string, { name: string | null; phone: string | null }>();
+  if (candidateIds.length > 0) {
+    const { data: cands } = await adminClient
+      .from("candidates")
+      .select("id, name, phone")
+      .in("id", candidateIds);
+    for (const c of cands || []) {
+      candidateMap.set(c.id, { name: c.name ?? null, phone: c.phone ?? null });
+    }
+  }
+
+  const recentMessages = filteredLogs.map((log) => {
+    const cand = log.candidate_id ? candidateMap.get(log.candidate_id) : undefined;
+    const isInbound =
+      log.direction === "inbound" ||
+      log.delivery_state === "received" ||
+      log.stage === "candidate_reply" ||
+      log.stage === "candidate_quick_reply";
+    return {
+      ...log,
+      direction: isInbound ? "inbound" : "outbound",
+      candidate_name: cand?.name || null,
+      candidate_phone: cand?.phone || log.recipient || null,
+    };
+  });
 
   // 2. Meta WABA Analytics (best-effort)
   let metaAnalytics: Record<string, unknown> | null = null;
@@ -111,7 +186,10 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     success: true,
     days,
+    start_date: sinceIso.slice(0, 10),
+    end_date: untilIso.slice(0, 10),
     local: localCounts,
+    recent_messages: recentMessages,
     meta_analytics: metaAnalytics,
   });
 }

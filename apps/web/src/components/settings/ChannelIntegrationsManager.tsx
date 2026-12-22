@@ -1112,6 +1112,12 @@ export function ChannelIntegrationsManager({
 
           <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
             <Button asChild variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+              <Link href="/whatsapp">
+                <MessageSquare className="h-3.5 w-3.5 text-emerald-500" />
+                <span>Open Dashboard</span>
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
               <Link href="/guide/whatsapp-setup" target="_blank" rel="noopener noreferrer">
                 <HelpCircle className="h-3.5 w-3.5" />
                 <span>Setup Guide</span>
@@ -2325,7 +2331,7 @@ export function ChannelIntegrationsManager({
                         >
                           {tmpl.status}
                         </Badge>
-                        {tmpl.is_custom && tmpl.meta_id && (
+                        {tmpl.meta_id && (
                           <Button
                             type="button"
                             variant="ghost"

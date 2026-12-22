@@ -1,5 +1,12 @@
 import type { LucideIcon } from "lucide-react";
-import { BarChart3, FolderKanban, LayoutDashboard, Settings, Zap } from "lucide-react";
+import {
+  BarChart3,
+  FolderKanban,
+  LayoutDashboard,
+  MessageSquare,
+  Settings,
+  Zap,
+} from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -12,6 +19,7 @@ export interface NavItem {
 export const RECRUITER_NAV: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/campaigns", label: "Campaigns", icon: FolderKanban },
+  { href: "/whatsapp", label: "WhatsApp", icon: MessageSquare },
   { href: "/billing", label: "Usage & Billing", icon: Zap },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

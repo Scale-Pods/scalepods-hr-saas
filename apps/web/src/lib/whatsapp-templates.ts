@@ -506,6 +506,7 @@ export async function fetchWabaTemplateStatuses({
       meta_id: item?.id,
       rejected_reason: item?.rejected_reason,
       is_custom: false,
+      ...(item?.components ? { components: item.components } : {}),
       updated_at: now,
     };
   }
@@ -594,6 +595,7 @@ export async function provisionWhatsAppTemplates({
         category: current.category || def.category,
         meta_id: current.id,
         rejected_reason: current.rejected_reason,
+        ...(current.components ? { components: current.components } : {}),
         updated_at: now,
       };
       continue;

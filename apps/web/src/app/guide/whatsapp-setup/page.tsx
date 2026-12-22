@@ -349,6 +349,49 @@ export default function WhatsAppSetupGuidePage() {
           ))}
         </div>
 
+        {/* Where to Manage Everything */}
+        <section className="mt-16 rounded-2xl border border-[#232c47] bg-[#141b30]/80 p-6 space-y-4">
+          <h2 className="text-xl font-bold text-white">
+            Where to View Replies, Filter by Date &amp; Edit Templates
+          </h2>
+          <p className="text-sm text-[#b6c0d6] leading-relaxed">
+            Use the dedicated <strong className="text-white">WhatsApp</strong> page in the left
+            sidebar (or click <strong className="text-white">Open Dashboard</strong> in Settings)
+            for an uncongested workspace:
+          </p>
+          <ul className="space-y-2 text-sm text-[#b6c0d6] list-disc pl-5 marker:text-emerald-400">
+            <li>
+              <strong className="text-white">Overview &amp; Replies:</strong> Filter messages by
+              date range (Today, 7d, 30d, or custom From/To dates) and filter to{" "}
+              <em>Candidate Replies Only</em>. Click <em>Reply Here</em> on any message to chat
+              directly or send an approved template if the 24-hour window is closed.
+            </li>
+            <li>
+              <strong className="text-white">Templates:</strong> Click <em>+ New Template</em> to
+              build templates with Headers (text, image, video, PDF), Body variables, Footers,
+              Buttons, and Live Preview. Click <em>Edit</em> on any existing template to update and
+              re-submit it to Meta.
+            </li>
+            <li>
+              <strong className="text-white">Number Health &amp; Profile:</strong> Check your Meta
+              Quality Rating (GREEN/YELLOW/RED), Messaging Tier, and edit your WhatsApp Business
+              Profile.
+            </li>
+            <li>
+              <strong className="text-white">WhatsApp Flows:</strong> Publish prebuilt Candidate
+              Screening or Interview Slot Picker Flows directly to your WABA.
+            </li>
+          </ul>
+          <div className="pt-1">
+            <Link
+              href="/whatsapp"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 transition-colors"
+            >
+              <span>Open WhatsApp Dashboard →</span>
+            </Link>
+          </div>
+        </section>
+
         {/* Closing CTA */}
         <footer className="mt-20 border-t border-[#232c47] pt-12 text-center space-y-4">
           <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 mb-2">
