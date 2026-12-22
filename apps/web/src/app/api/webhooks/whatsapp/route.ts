@@ -157,6 +157,7 @@ export async function POST(req: NextRequest) {
               const updatedTemplates: Record<string, WhatsAppTemplateStatusRecord> = {
                 ...existingTemplates,
                 [templateName]: {
+                  ...(prev || {}),
                   name: templateName,
                   language: prev?.language || language,
                   status: eventStatus,
@@ -194,6 +195,122 @@ export async function POST(req: NextRequest) {
                   .eq("meta_template_name", templateName);
               }
             }
+          }
+          continue;
+        }
+
+        // 0b. Process Template Category Updates (template_category_update)
+        if (change.field === "template_category_update" && entry.id) {
+          const wabaId = String(entry.id);
+          const templateName = String(val.message_template_name || "").trim();
+          const newCategory = String(val.new_category || "")
+            .toUpperCase()
+            .trim();
+          const prevCategory = String(val.previous_category || "")
+            .toUpperCase()
+            .trim();
+
+          if (templateName && newCategory) {
+            const { data: rows } = await supabaseAdmin
+              .from("account_channel_integrations")
+              .select("id, metadata")
+              .eq("channel", "whatsapp")
+              .eq("waba_id", wabaId)
+              .eq("status", "active");
+
+            const now = new Date().toISOString();
+            for (const row of rows || []) {
+              const existingMeta = (row.metadata || {}) as Record<string, unknown>;
+              const existingTemplates = (existingMeta.templates || {}) as Record<
+                string,
+                WhatsAppTemplateStatusRecord
+              >;
+              const prev = existingTemplates[templateName];
+              if (!prev) continue;
+              const updatedTemplates: Record<string, WhatsAppTemplateStatusRecord> = {
+                ...existingTemplates,
+                [templateName]: {
+                  ...prev,
+                  category: newCategory,
+                  previous_category: prevCategory || prev.category,
+                  updated_at: now,
+                },
+              };
+              await supabaseAdmin
+                .from("account_channel_integrations")
+                .update({
+                  metadata: {
+                    ...existingMeta,
+                    templates: updatedTemplates,
+                    templates_synced_at: now,
+                  },
+                  updated_at: now,
+                })
+                .eq("id", row.id);
+            }
+          }
+          continue;
+        }
+
+        // 0c. Process Phone Quality / Display Name / Account Health Webhooks
+        if (
+          (change.field === "phone_number_quality_update" ||
+            change.field === "phone_number_name_update" ||
+            change.field === "account_update" ||
+            change.field === "account_review_update") &&
+          entry.id
+        ) {
+          const wabaId = String(entry.id);
+          const { data: rows } = await supabaseAdmin
+            .from("account_channel_integrations")
+            .select("id, metadata")
+            .eq("channel", "whatsapp")
+            .eq("waba_id", wabaId)
+            .eq("status", "active");
+
+          const now = new Date().toISOString();
+          for (const row of rows || []) {
+            const existingMeta = (row.metadata || {}) as Record<string, unknown>;
+            const existingHealth = (existingMeta.health || {}) as Record<string, unknown>;
+            const existingAlerts = Array.isArray(existingMeta.account_alerts)
+              ? (existingMeta.account_alerts as Array<Record<string, unknown>>)
+              : [];
+
+            const nextMeta: Record<string, unknown> = { ...existingMeta };
+            if (change.field === "phone_number_quality_update") {
+              nextMeta.health = {
+                ...existingHealth,
+                quality_rating: val.event || val.quality_rating || existingHealth.quality_rating,
+                messaging_limit_tier: val.current_limit || existingHealth.messaging_limit_tier,
+                updated_at: now,
+              };
+            } else if (change.field === "phone_number_name_update") {
+              nextMeta.verified_name = val.verified_name || existingMeta.verified_name;
+              nextMeta.health = {
+                ...existingHealth,
+                name_status: val.decision || val.status || existingHealth.name_status,
+                name_rejection_reason: val.rejection_reason || undefined,
+                updated_at: now,
+              };
+            } else {
+              nextMeta.account_alerts = [
+                {
+                  field: change.field,
+                  event: val.event || val.decision || "UPDATE",
+                  details: val,
+                  received_at: now,
+                },
+                ...existingAlerts,
+              ].slice(0, 10);
+            }
+
+            await supabaseAdmin
+              .from("account_channel_integrations")
+              .update({
+                metadata: nextMeta,
+                updated_at: now,
+              })
+              .eq("id", row.id);
           }
           continue;
         }
@@ -313,6 +430,22 @@ export async function POST(req: NextRequest) {
                 console.warn("[api/webhooks/whatsapp] Auto-reply error (non-fatal):", autoErr);
               }
             }
+          }
+        }
+
+        // 3. Process WhatsApp Business Calling Events
+        if (Array.isArray(val.calls)) {
+          for (const callObj of val.calls as Array<Record<string, unknown>>) {
+            console.log(
+              "[api/webhooks/whatsapp] Call event:",
+              JSON.stringify({
+                id: callObj.id,
+                event: callObj.event,
+                status: callObj.status,
+                from: callObj.from,
+                to: callObj.to,
+              }),
+            );
           }
         }
       }

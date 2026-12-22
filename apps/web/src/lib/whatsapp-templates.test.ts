@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  buildTemplateComponents,
+  deleteWhatsAppTemplate,
+  editCustomWhatsAppTemplate,
   fetchWabaTemplateStatuses,
   provisionWhatsAppTemplates,
   SCALEPODS_WHATSAPP_TEMPLATES,
   summarizeWhatsAppTemplates,
+  validateCustomTemplateInput,
 } from "./whatsapp-templates";
 
 describe("whatsapp-templates", () => {
@@ -110,5 +114,63 @@ describe("whatsapp-templates", () => {
       String(url).includes("graph.facebook.com"),
     );
     expect(metaCalls).toHaveLength(1 + expectedToCreate);
+  });
+
+  it("validates and builds rich template components (header, footer, buttons, auth)", () => {
+    const err = validateCustomTemplateInput({
+      name: "bad_name_with_end_var",
+      bodyText: "Hello {{1}}",
+      exampleValues: ["Aarav"],
+    });
+    expect(err).toContain("start or end");
+
+    const components = buildTemplateComponents({
+      name: "rich_invite_v1",
+      category: "UTILITY",
+      header: { format: "TEXT", text: "Invite — {{1}}", exampleText: "Acme" },
+      bodyText: "Hi {{1}}, please book your slot.",
+      exampleValues: ["Aarav"],
+      footerText: "ScalePods Recruiting",
+      buttons: [
+        { type: "QUICK_REPLY", text: "Confirm" },
+        { type: "URL", text: "Book", url: "https://scalepods.tech/book" },
+      ],
+    });
+
+    expect(components.map((c) => c.type)).toEqual(["HEADER", "BODY", "FOOTER", "BUTTONS"]);
+
+    const authComponents = buildTemplateComponents({
+      name: "otp_verify",
+      category: "AUTHENTICATION",
+      bodyText: "",
+      codeExpirationMinutes: 15,
+    });
+    expect(authComponents.map((c) => c.type)).toEqual(["BODY", "FOOTER", "BUTTONS"]);
+  });
+
+  it("edits and deletes custom templates on Meta", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
+
+    const edited = await editCustomWhatsAppTemplate({
+      templateId: "tmpl_123",
+      accessToken: "test-token",
+      input: {
+        name: "custom_invite",
+        category: "UTILITY",
+        bodyText: "Hi {{1}}, updated invite text.",
+        exampleValues: ["Aarav"],
+      },
+    });
+    expect(edited.status).toBe("PENDING");
+    expect(edited.meta_id).toBe("tmpl_123");
+
+    await deleteWhatsAppTemplate({
+      wabaId: "waba_123",
+      accessToken: "test-token",
+      name: "custom_invite",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

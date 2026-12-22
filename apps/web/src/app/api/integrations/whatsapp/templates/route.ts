@@ -5,10 +5,14 @@ import { requireIntegrationTier } from "@/lib/channel-integrations";
 import { supabaseServer } from "@/lib/supabase/server";
 import {
   createCustomWhatsAppTemplate,
+  deleteWhatsAppTemplate,
+  editCustomWhatsAppTemplate,
   fetchWabaTemplateStatuses,
   provisionWhatsAppTemplates,
   SCALEPODS_WHATSAPP_TEMPLATES,
   summarizeWhatsAppTemplates,
+  type WhatsAppTemplateButtonInput,
+  type WhatsAppTemplateHeaderInput,
   type WhatsAppTemplateStatusRecord,
 } from "@/lib/whatsapp-templates";
 
@@ -239,6 +243,20 @@ export async function POST(req: NextRequest) {
   const exampleValues = Array.isArray(body?.exampleValues)
     ? body.exampleValues.map((v) => String(v ?? ""))
     : [];
+  const header =
+    body?.header && typeof body.header === "object"
+      ? (body.header as WhatsAppTemplateHeaderInput)
+      : undefined;
+  const footerText = typeof body?.footerText === "string" ? body.footerText : undefined;
+  const buttons = Array.isArray(body?.buttons)
+    ? (body.buttons as WhatsAppTemplateButtonInput[])
+    : undefined;
+  const addSecurityRecommendation =
+    typeof body?.addSecurityRecommendation === "boolean"
+      ? body.addSecurityRecommendation
+      : undefined;
+  const codeExpirationMinutes =
+    typeof body?.codeExpirationMinutes === "number" ? body.codeExpirationMinutes : undefined;
 
   try {
     const createdRecord = await createCustomWhatsAppTemplate({
@@ -250,6 +268,11 @@ export async function POST(req: NextRequest) {
         language,
         bodyText,
         exampleValues,
+        header,
+        footerText,
+        buttons,
+        addSecurityRecommendation,
+        codeExpirationMinutes,
       },
     });
 
@@ -323,7 +346,215 @@ export async function POST(req: NextRequest) {
       msg.includes("Template name") ||
       msg.includes("Template body") ||
       msg.includes("Sample value") ||
-      msg.includes("Meta does not allow");
+      msg.includes("Header") ||
+      msg.includes("Footer") ||
+      msg.includes("Button") ||
+      msg.includes("URL") ||
+      msg.includes("Phone") ||
+      msg.includes("Flow") ||
+      msg.includes("sample") ||
+      msg.includes("Meta does not allow") ||
+      msg.includes("Meta allows");
     return NextResponse.json({ error: msg }, { status: isValidation ? 400 : 502 });
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const user = await authenticateRequest(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const tierError = await requireIntegrationTier(user.id, "whatsapp");
+  if (tierError) return tierError;
+
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  const templateId = typeof body?.templateId === "string" ? body.templateId.trim() : "";
+
+  if (!name || !templateId) {
+    return NextResponse.json(
+      { error: "Both templateId and name are required to edit a template." },
+      { status: 400 },
+    );
+  }
+
+  const { adminClient, row, error: fetchErr } = await getActiveWhatsAppRow(user.id);
+  if (fetchErr) {
+    return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+  }
+  if (!row?.waba_id) {
+    return NextResponse.json(
+      { error: "No active WhatsApp Business Account (WABA) connected." },
+      { status: 404 },
+    );
+  }
+
+  const accessToken = row.access_token || process.env.META_SYSTEM_USER_TOKEN;
+  if (!accessToken) {
+    return NextResponse.json(
+      { error: "Missing Meta access token for this WhatsApp integration." },
+      { status: 400 },
+    );
+  }
+
+  const category =
+    body?.category === "MARKETING" || body?.category === "AUTHENTICATION"
+      ? body.category
+      : "UTILITY";
+  const language = typeof body?.language === "string" ? body.language : "en";
+  const bodyText = typeof body?.bodyText === "string" ? body.bodyText : "";
+  const exampleValues = Array.isArray(body?.exampleValues)
+    ? body.exampleValues.map((v) => String(v ?? ""))
+    : [];
+  const header =
+    body?.header && typeof body.header === "object"
+      ? (body.header as WhatsAppTemplateHeaderInput)
+      : undefined;
+  const footerText = typeof body?.footerText === "string" ? body.footerText : undefined;
+  const buttons = Array.isArray(body?.buttons)
+    ? (body.buttons as WhatsAppTemplateButtonInput[])
+    : undefined;
+
+  try {
+    const editedRecord = await editCustomWhatsAppTemplate({
+      templateId,
+      accessToken,
+      input: {
+        name,
+        category,
+        language,
+        bodyText,
+        exampleValues,
+        header,
+        footerText,
+        buttons,
+      },
+    });
+
+    const existingMeta = (row.metadata || {}) as Record<string, unknown>;
+    const existingTemplates = (existingMeta.templates || {}) as Record<
+      string,
+      WhatsAppTemplateStatusRecord
+    >;
+    const now = new Date().toISOString();
+    const updatedTemplates: Record<string, WhatsAppTemplateStatusRecord> = {
+      ...existingTemplates,
+      [editedRecord.name]: {
+        ...existingTemplates[editedRecord.name],
+        ...editedRecord,
+      },
+    };
+
+    const { error: updateErr } = await adminClient
+      .from("account_channel_integrations")
+      .update({
+        metadata: {
+          ...existingMeta,
+          templates: updatedTemplates,
+          templates_synced_at: now,
+        },
+        updated_at: now,
+      })
+      .eq("id", row.id);
+
+    if (updateErr) {
+      return NextResponse.json({ error: updateErr.message }, { status: 500 });
+    }
+
+    return NextResponse.json({
+      success: true,
+      template: updatedTemplates[editedRecord.name],
+      synced_at: now,
+      summary: summarizeWhatsAppTemplates(updatedTemplates),
+      templates: formatTemplatesList(updatedTemplates),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to edit template";
+    return NextResponse.json({ error: msg }, { status: 502 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const user = await authenticateRequest(req);
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const tierError = await requireIntegrationTier(user.id, "whatsapp");
+  if (tierError) return tierError;
+
+  const { searchParams } = new URL(req.url);
+  const name = searchParams.get("name")?.trim() || "";
+  const hsmId = searchParams.get("hsmId")?.trim() || undefined;
+  if (!name) {
+    return NextResponse.json({ error: "Template name is required." }, { status: 400 });
+  }
+
+  const { adminClient, row, error: fetchErr } = await getActiveWhatsAppRow(user.id);
+  if (fetchErr) {
+    return NextResponse.json({ error: fetchErr.message }, { status: 500 });
+  }
+  if (!row?.waba_id) {
+    return NextResponse.json(
+      { error: "No active WhatsApp Business Account (WABA) connected." },
+      { status: 404 },
+    );
+  }
+
+  const accessToken = row.access_token || process.env.META_SYSTEM_USER_TOKEN;
+  if (!accessToken) {
+    return NextResponse.json(
+      { error: "Missing Meta access token for this WhatsApp integration." },
+      { status: 400 },
+    );
+  }
+
+  try {
+    await deleteWhatsAppTemplate({
+      wabaId: row.waba_id,
+      accessToken,
+      name,
+      hsmId,
+    });
+
+    const existingMeta = (row.metadata || {}) as Record<string, unknown>;
+    const existingTemplates = {
+      ...((existingMeta.templates || {}) as Record<string, WhatsAppTemplateStatusRecord>),
+    };
+    delete existingTemplates[name];
+    const now = new Date().toISOString();
+
+    await adminClient
+      .from("account_channel_integrations")
+      .update({
+        metadata: {
+          ...existingMeta,
+          templates: existingTemplates,
+          templates_synced_at: now,
+        },
+        updated_at: now,
+      })
+      .eq("id", row.id);
+
+    await adminClient
+      .from("notification_templates")
+      .delete()
+      .eq("account_id", row.account_id)
+      .eq("channel", "whatsapp")
+      .eq("meta_template_name", name);
+
+    return NextResponse.json({
+      success: true,
+      deleted: name,
+      synced_at: now,
+      summary: summarizeWhatsAppTemplates(existingTemplates),
+      templates: formatTemplatesList(existingTemplates),
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to delete template." },
+      { status: 502 },
+    );
   }
 }

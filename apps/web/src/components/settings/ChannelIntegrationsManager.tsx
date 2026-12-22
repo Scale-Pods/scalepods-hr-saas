@@ -35,11 +35,21 @@ import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integratio
 import { useGuideStep } from "@/lib/voice/setup/bus";
 import { getMetaBillingHubUrl } from "@/lib/whatsapp-payment";
 import {
+  WHATSAPP_BUSINESS_VERTICALS,
+  type WhatsAppBusinessProfile,
+  type WhatsAppPhoneHealth,
+} from "@/lib/whatsapp-profile";
+import {
   DEFAULT_WHATSAPP_AGENT_SETTINGS,
   type WhatsAppAgentSettings,
   type WhatsAppAgentTone,
 } from "@/lib/whatsapp-reply-agent";
-import { extractTemplateVariableCount } from "@/lib/whatsapp-templates";
+import {
+  extractTemplateVariableCount,
+  WHATSAPP_TEMPLATE_LANGUAGES,
+  type WhatsAppTemplateButtonInput,
+  type WhatsAppTemplateHeaderFormat,
+} from "@/lib/whatsapp-templates";
 
 declare global {
   interface Window {
@@ -81,10 +91,21 @@ export function ChannelIntegrationsManager({
   const [showTemplateList, setShowTemplateList] = useState(false);
   const [showCreateTemplate, setShowCreateTemplate] = useState(false);
   const [creatingTemplate, setCreatingTemplate] = useState(false);
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [deletingTemplateName, setDeletingTemplateName] = useState<string | null>(null);
   const [customName, setCustomName] = useState("");
-  const [customCategory, setCustomCategory] = useState<"UTILITY" | "MARKETING">("UTILITY");
+  const [customCategory, setCustomCategory] = useState<"UTILITY" | "MARKETING" | "AUTHENTICATION">(
+    "UTILITY",
+  );
   const [customLanguage, setCustomLanguage] = useState("en");
   const [customStage, setCustomStage] = useState("");
+  const [customHeaderFormat, setCustomHeaderFormat] =
+    useState<WhatsAppTemplateHeaderFormat>("NONE");
+  const [customHeaderText, setCustomHeaderText] = useState("");
+  const [customHeaderExample, setCustomHeaderExample] = useState("");
+  const [customHeaderMediaHandle, setCustomHeaderMediaHandle] = useState("");
+  const [customHeaderFileName, setCustomHeaderFileName] = useState("");
+  const [uploadingSampleMedia, setUploadingSampleMedia] = useState(false);
   const [customBody, setCustomBody] = useState(
     "Hi {{1}}, we have an update regarding the {{2}} role at {{3}}. Please check here: {{4}}. Thank you.",
   );
@@ -94,6 +115,23 @@ export function ChannelIntegrationsManager({
     "Acme Corp",
     "https://scalepods.tech/book/123",
   ]);
+  const [customFooter, setCustomFooter] = useState("");
+  const [customButtons, setCustomButtons] = useState<WhatsAppTemplateButtonInput[]>([]);
+  const [authCodeExpiryMinutes, setAuthCodeExpiryMinutes] = useState(10);
+  const [waHealth, setWaHealth] = useState<WhatsAppPhoneHealth | null>(null);
+  const [waProfile, setWaProfile] = useState<WhatsAppBusinessProfile>({});
+  const [waAlerts, setWaAlerts] = useState<
+    Array<{ field?: string; event?: string; received_at?: string }>
+  >([]);
+  const [loadingProfile, setLoadingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [showProfileEditor, setShowProfileEditor] = useState(false);
+  const [waAnalytics, setWaAnalytics] = useState<{
+    days: number;
+    local: { outbound: number; inbound: number; delivered: number; read: number; failed: number };
+    meta_analytics: Record<string, unknown> | null;
+  } | null>(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [showVoiceSetup, setShowVoiceSetup] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<{
     connected: boolean;
@@ -672,25 +710,92 @@ export function ChannelIntegrationsManager({
     }
   };
 
+  const resetTemplateForm = () => {
+    setEditingTemplateId(null);
+    setCustomName("");
+    setCustomCategory("UTILITY");
+    setCustomLanguage("en");
+    setCustomStage("");
+    setCustomHeaderFormat("NONE");
+    setCustomHeaderText("");
+    setCustomHeaderExample("");
+    setCustomHeaderMediaHandle("");
+    setCustomHeaderFileName("");
+    setCustomBody(
+      "Hi {{1}}, we have an update regarding the {{2}} role at {{3}}. Please check here: {{4}}. Thank you.",
+    );
+    setCustomExamples([
+      "Aarav",
+      "Senior Backend Engineer",
+      "Acme Corp",
+      "https://scalepods.tech/book/123",
+    ]);
+    setCustomFooter("");
+    setCustomButtons([]);
+  };
+
+  const handleUploadTemplateSample = async (file: File) => {
+    setUploadingSampleMedia(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/integrations/whatsapp/templates/upload", {
+        method: "POST",
+        headers: {
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: fd,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.header_handle) {
+        throw new Error(data.error || "Failed to upload sample media.");
+      }
+      setCustomHeaderMediaHandle(data.header_handle);
+      setCustomHeaderFileName(file.name);
+      toast.success(`Uploaded sample "${file.name}" to Meta.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Sample media upload failed.");
+    } finally {
+      setUploadingSampleMedia(false);
+    }
+  };
+
   const handleCreateCustomTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreatingTemplate(true);
     try {
       const varCount = extractTemplateVariableCount(customBody);
+      const headerPayload =
+        customHeaderFormat === "NONE"
+          ? undefined
+          : {
+              format: customHeaderFormat,
+              ...(customHeaderFormat === "TEXT"
+                ? { text: customHeaderText, exampleText: customHeaderExample }
+                : { mediaHandle: customHeaderMediaHandle }),
+            };
+
+      const isEdit = Boolean(editingTemplateId);
       const res = await fetch("/api/integrations/whatsapp/templates", {
-        method: "POST",
+        method: isEdit ? "PATCH" : "POST",
         headers: {
           "Content-Type": "application/json",
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
         body: JSON.stringify({
-          action: "create",
+          ...(isEdit ? { templateId: editingTemplateId } : { action: "create" }),
           name: customName.trim().toLowerCase(),
           category: customCategory,
           language: customLanguage.trim() || "en",
-          ...(customStage ? { stage: customStage } : {}),
+          ...(customStage && !isEdit ? { stage: customStage } : {}),
+          header: headerPayload,
           bodyText: customBody,
           exampleValues: customExamples.slice(0, varCount),
+          footerText: customFooter.trim() || undefined,
+          buttons: customButtons.length > 0 ? customButtons : undefined,
+          ...(customCategory === "AUTHENTICATION"
+            ? { addSecurityRecommendation: true, codeExpirationMinutes: authCodeExpiryMinutes }
+            : {}),
         }),
       });
 
@@ -699,9 +804,12 @@ export function ChannelIntegrationsManager({
         throw new Error(data.error || "Failed to submit custom template.");
       }
 
-      toast.success(`Template "${data.template?.name}" submitted to Meta for approval!`);
-      setCustomName("");
-      setCustomStage("");
+      toast.success(
+        isEdit
+          ? `Template "${data.template?.name}" updated and re-submitted to Meta!`
+          : `Template "${data.template?.name}" submitted to Meta for approval!`,
+      );
+      resetTemplateForm();
       setShowCreateTemplate(false);
       setShowTemplateList(true);
       setIntegrations((prev) => ({
@@ -718,6 +826,134 @@ export function ChannelIntegrationsManager({
     } finally {
       setCreatingTemplate(false);
     }
+  };
+
+  const handleDeleteCustomTemplate = async (name: string, metaId?: string) => {
+    setDeletingTemplateName(name);
+    try {
+      const url = new URL("/api/integrations/whatsapp/templates", window.location.origin);
+      url.searchParams.set("name", name);
+      if (metaId) url.searchParams.set("hsmId", metaId);
+      const res = await fetch(url.toString(), {
+        method: "DELETE",
+        headers: {
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to delete template.");
+      }
+      toast.success(`Template "${name}" deleted from Meta.`);
+      setIntegrations((prev) => ({
+        ...prev,
+        whatsapp: {
+          ...prev.whatsapp,
+          templates_synced_at: data.synced_at,
+          templates_summary: data.summary,
+          templates: data.templates,
+        },
+      }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not delete template.");
+    } finally {
+      setDeletingTemplateName(null);
+    }
+  };
+
+  const loadWhatsAppProfile = useCallback(async () => {
+    setLoadingProfile(true);
+    try {
+      const headers: Record<string, string> = {};
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      const res = await fetch("/api/integrations/whatsapp/profile", { headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to load profile.");
+      if (data.health) setWaHealth(data.health);
+      if (data.profile) setWaProfile(data.profile);
+      if (Array.isArray(data.account_alerts)) setWaAlerts(data.account_alerts);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load WhatsApp profile.");
+    } finally {
+      setLoadingProfile(false);
+    }
+  }, [accessToken]);
+
+  const loadWhatsAppAnalytics = useCallback(
+    async (days = 30) => {
+      setLoadingAnalytics(true);
+      try {
+        const headers: Record<string, string> = {};
+        if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+        const res = await fetch(`/api/integrations/whatsapp/analytics?days=${days}`, { headers });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Failed to load analytics.");
+        setWaAnalytics(data);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to load WhatsApp analytics.");
+      } finally {
+        setLoadingAnalytics(false);
+      }
+    },
+    [accessToken],
+  );
+
+  const handleSaveWhatsAppProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      const res = await fetch("/api/integrations/whatsapp/profile", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        },
+        body: JSON.stringify(waProfile),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to save WhatsApp profile.");
+      if (data.health) setWaHealth(data.health);
+      if (data.profile) setWaProfile(data.profile);
+      toast.success("WhatsApp Business Profile updated on Meta!");
+      setShowProfileEditor(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update WhatsApp profile.");
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleStartEditTemplate = (
+    tmpl: NonNullable<typeof integrations.whatsapp.templates>[number],
+  ) => {
+    setEditingTemplateId(tmpl.meta_id || null);
+    setCustomName(tmpl.name);
+    setCustomCategory(
+      tmpl.category === "MARKETING" || tmpl.category === "AUTHENTICATION"
+        ? tmpl.category
+        : "UTILITY",
+    );
+    setCustomLanguage(tmpl.language || "en");
+    const comps = (tmpl.components || []) as Array<Record<string, unknown>>;
+    const headerComp = comps.find((c) => c.type === "HEADER");
+    if (headerComp && typeof headerComp.format === "string") {
+      const fmt = headerComp.format as WhatsAppTemplateHeaderFormat;
+      setCustomHeaderFormat(fmt);
+      if (fmt === "TEXT") {
+        setCustomHeaderText(String(headerComp.text || ""));
+      }
+    } else {
+      setCustomHeaderFormat("NONE");
+      setCustomHeaderText("");
+    }
+    const bodyComp = comps.find((c) => c.type === "BODY");
+    if (bodyComp && typeof bodyComp.text === "string") {
+      setCustomBody(bodyComp.text);
+    }
+    const footerComp = comps.find((c) => c.type === "FOOTER");
+    setCustomFooter(footerComp && typeof footerComp.text === "string" ? footerComp.text : "");
+    setCustomButtons([]);
+    setShowCreateTemplate(true);
   };
 
   if (loading) {
@@ -924,6 +1160,245 @@ export function ChannelIntegrationsManager({
 
         {integrations.whatsapp.connected && canConnectWhatsApp && (
           <div className="mt-3 pt-3 border-t border-border/50 space-y-3">
+            {/* Number Health & Business Profile */}
+            <div className="rounded-lg border border-border/50 bg-background/40 p-2.5 space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-medium text-foreground">Number Health &amp; Profile:</span>
+                  {waHealth?.quality_rating ? (
+                    <Badge
+                      variant="outline"
+                      className={
+                        waHealth.quality_rating === "GREEN"
+                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500 text-[11px]"
+                          : waHealth.quality_rating === "YELLOW"
+                            ? "border-amber-500/30 bg-amber-500/10 text-amber-500 text-[11px]"
+                            : "border-rose-500/30 bg-rose-500/10 text-rose-500 text-[11px]"
+                      }
+                    >
+                      Quality: {waHealth.quality_rating}
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="text-muted-foreground text-[11px]">
+                      Quality: Not synced
+                    </Badge>
+                  )}
+                  {waHealth?.messaging_limit_tier && (
+                    <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                      Tier: {waHealth.messaging_limit_tier}
+                    </Badge>
+                  )}
+                  {waHealth?.name_status && (
+                    <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                      Name: {waHealth.name_status}
+                    </Badge>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                    onClick={loadWhatsAppProfile}
+                    disabled={loadingProfile}
+                  >
+                    <RefreshCw className={`h-3 w-3 ${loadingProfile ? "animate-spin" : ""}`} />
+                    <span>Check Health</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => {
+                      if (!waHealth) void loadWhatsAppProfile();
+                      setShowProfileEditor((v) => !v);
+                    }}
+                  >
+                    {showProfileEditor ? "Close Profile" : "Edit Profile"}
+                  </Button>
+                </div>
+              </div>
+
+              {waAlerts.length > 0 && (
+                <div className="rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-400">
+                  Latest Meta Alert: <strong>{waAlerts[0].field}</strong> ({waAlerts[0].event})
+                </div>
+              )}
+
+              {showProfileEditor && (
+                <form
+                  onSubmit={handleSaveWhatsAppProfile}
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-border/40"
+                >
+                  <div>
+                    <label
+                      htmlFor="wa-profile-about"
+                      className="block text-[11px] text-muted-foreground mb-1"
+                    >
+                      About (max 139 chars)
+                    </label>
+                    <input
+                      id="wa-profile-about"
+                      type="text"
+                      maxLength={139}
+                      value={waProfile.about || ""}
+                      onChange={(e) => setWaProfile((p) => ({ ...p, about: e.target.value }))}
+                      className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="wa-profile-email"
+                      className="block text-[11px] text-muted-foreground mb-1"
+                    >
+                      Contact Email
+                    </label>
+                    <input
+                      id="wa-profile-email"
+                      type="email"
+                      value={waProfile.email || ""}
+                      onChange={(e) => setWaProfile((p) => ({ ...p, email: e.target.value }))}
+                      className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="wa-profile-description"
+                      className="block text-[11px] text-muted-foreground mb-1"
+                    >
+                      Business Description (max 512 chars)
+                    </label>
+                    <textarea
+                      id="wa-profile-description"
+                      rows={2}
+                      maxLength={512}
+                      value={waProfile.description || ""}
+                      onChange={(e) => setWaProfile((p) => ({ ...p, description: e.target.value }))}
+                      className="w-full rounded-md border border-border bg-background p-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="wa-profile-website"
+                      className="block text-[11px] text-muted-foreground mb-1"
+                    >
+                      Website URL
+                    </label>
+                    <input
+                      id="wa-profile-website"
+                      type="url"
+                      placeholder="https://company.com"
+                      value={waProfile.websites?.[0] || ""}
+                      onChange={(e) =>
+                        setWaProfile((p) => ({
+                          ...p,
+                          websites: e.target.value ? [e.target.value] : [],
+                        }))
+                      }
+                      className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="wa-profile-vertical"
+                      className="block text-[11px] text-muted-foreground mb-1"
+                    >
+                      Industry Vertical
+                    </label>
+                    <select
+                      id="wa-profile-vertical"
+                      value={waProfile.vertical || "PROF_SERVICES"}
+                      onChange={(e) => setWaProfile((p) => ({ ...p, vertical: e.target.value }))}
+                      className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
+                    >
+                      {WHATSAPP_BUSINESS_VERTICALS.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2 flex justify-end gap-2 pt-1">
+                    <Button
+                      type="submit"
+                      size="sm"
+                      className="h-7 text-xs gap-1"
+                      disabled={savingProfile}
+                    >
+                      {savingProfile && <Loader2 className="h-3 w-3 animate-spin" />}
+                      <span>Save Business Profile</span>
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            {/* Messaging Insights & Analytics */}
+            <div className="rounded-lg border border-border/50 bg-background/40 p-2.5 space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-medium text-foreground">Messaging Insights:</span>
+                  {waAnalytics ? (
+                    <>
+                      <Badge variant="outline" className="text-[11px]">
+                        Sent: {waAnalytics.local.outbound}
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-500/30 text-emerald-500 text-[11px]"
+                      >
+                        Delivered: {waAnalytics.local.delivered}
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className="border-sky-500/30 text-sky-500 text-[11px]"
+                      >
+                        Read: {waAnalytics.local.read}
+                      </Badge>
+                      <Badge variant="outline" className="text-[11px]">
+                        Replies: {waAnalytics.local.inbound}
+                      </Badge>
+                      {waAnalytics.local.failed > 0 && (
+                        <Badge
+                          variant="outline"
+                          className="border-rose-500/30 text-rose-500 text-[11px]"
+                        >
+                          Failed: {waAnalytics.local.failed}
+                        </Badge>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">Last 30 days summary</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                    onClick={() => void loadWhatsAppAnalytics(7)}
+                    disabled={loadingAnalytics}
+                  >
+                    <span>7d</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground"
+                    onClick={() => void loadWhatsAppAnalytics(30)}
+                    disabled={loadingAnalytics}
+                  >
+                    <RefreshCw className={`h-3 w-3 ${loadingAnalytics ? "animate-spin" : ""}`} />
+                    <span>30d Insights</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+
             {/* WABA Payment & Billing Setup */}
             <div className="rounded-lg border border-border/50 bg-background/40 p-2.5 space-y-2">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1232,7 +1707,9 @@ export function ChannelIntegrationsManager({
               >
                 <div className="flex items-center justify-between">
                   <h5 className="text-xs font-semibold text-foreground">
-                    Create & Submit Custom Meta Template
+                    {editingTemplateId
+                      ? `Edit Meta Template (${customName})`
+                      : "Create & Submit Custom Meta Template"}
                   </h5>
                   <span className="text-[11px] text-muted-foreground">
                     Variables: {"{{1}}"} first name, {"{{2}}"} role, {"{{3}}"} company, {"{{4}}"}{" "}
@@ -1240,143 +1717,543 @@ export function ChannelIntegrationsManager({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <label
-                      htmlFor="wa-custom-name"
-                      className="block text-[11px] text-muted-foreground mb-1"
-                    >
-                      Template Name (lowercase_underscores)
-                    </label>
-                    <input
-                      id="wa-custom-name"
-                      type="text"
-                      required
-                      pattern="[a-z0-9_]+"
-                      placeholder="e.g. custom_invite_v1"
-                      value={customName}
-                      onChange={(e) => setCustomName(e.target.value)}
-                      className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs font-mono text-foreground"
-                    />
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="wa-custom-category"
-                      className="block text-[11px] text-muted-foreground mb-1"
-                    >
-                      Category
-                    </label>
-                    <select
-                      id="wa-custom-category"
-                      value={customCategory}
-                      onChange={(e) => setCustomCategory(e.target.value as "UTILITY" | "MARKETING")}
-                      className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-                    >
-                      <option value="UTILITY">UTILITY</option>
-                      <option value="MARKETING">MARKETING</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="wa-custom-language"
-                      className="block text-[11px] text-muted-foreground mb-1"
-                    >
-                      Language Code
-                    </label>
-                    <select
-                      id="wa-custom-language"
-                      value={customLanguage}
-                      onChange={(e) => setCustomLanguage(e.target.value)}
-                      className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-                    >
-                      <option value="en">en (English — Recommended)</option>
-                      <option value="en_US">en_US (English US)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="wa-custom-stage"
-                    className="block text-[11px] text-muted-foreground mb-1"
-                  >
-                    Assign to Hiring Stage (optional — overrides default ScalePods template once
-                    approved)
-                  </label>
-                  <select
-                    id="wa-custom-stage"
-                    value={customStage}
-                    onChange={(e) => setCustomStage(e.target.value)}
-                    className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
-                  >
-                    <option value="">None (Standalone template)</option>
-                    <option value="interview_invite">Interview Invite</option>
-                    <option value="booking_reminder_day1">Booking Reminder (Day 1)</option>
-                    <option value="booking_reminder_day3">Booking Reminder (Day 3)</option>
-                    <option value="booking_final_notice">Booking Final Notice</option>
-                    <option value="pre_interview_24h">Pre-Interview (24h Reminder)</option>
-                    <option value="interview_link_today">Interview Link Today</option>
-                    <option value="assignment_issued">Assignment Issued</option>
-                    <option value="assignment_reminder_24h">Assignment Reminder (24h)</option>
-                    <option value="ai_interview_invite">AI Interview Invite</option>
-                    <option value="ai_interview_reminder_day1">
-                      AI Interview Reminder (Day 1)
-                    </option>
-                    <option value="ai_interview_reminder_day3">
-                      AI Interview Reminder (Day 3)
-                    </option>
-                    <option value="ai_interview_final_notice">AI Interview Final Notice</option>
-                    <option value="result_next_round">Result: Next Round</option>
-                    <option value="result_not_selected">Result: Not Selected</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="wa-custom-body"
-                    className="block text-[11px] text-muted-foreground mb-1"
-                  >
-                    Message Body (cannot start or end with a {"{{variable}}"})
-                  </label>
-                  <textarea
-                    id="wa-custom-body"
-                    required
-                    rows={3}
-                    value={customBody}
-                    onChange={(e) => setCustomBody(e.target.value)}
-                    className="w-full rounded-md border border-border bg-background p-2.5 text-xs text-foreground"
-                  />
-                </div>
-
-                {extractTemplateVariableCount(customBody) > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {Array.from(
-                      { length: extractTemplateVariableCount(customBody) },
-                      (_, i) => i + 1,
-                    ).map((varNum) => (
-                      <div key={`wa-var-${varNum}`}>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                  <div className="lg:col-span-2 space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div>
                         <label
-                          htmlFor={`wa-custom-example-${varNum}`}
+                          htmlFor="wa-custom-name"
                           className="block text-[11px] text-muted-foreground mb-1"
                         >
-                          Sample for {`{{${varNum}}}`}
+                          Template Name (lowercase_underscores)
                         </label>
                         <input
-                          id={`wa-custom-example-${varNum}`}
+                          id="wa-custom-name"
                           type="text"
                           required
-                          value={customExamples[varNum - 1] || ""}
-                          onChange={(e) => {
-                            const next = [...customExamples];
-                            next[varNum - 1] = e.target.value;
-                            setCustomExamples(next);
-                          }}
-                          className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                          disabled={Boolean(editingTemplateId)}
+                          pattern="[a-z0-9_]+"
+                          placeholder="e.g. custom_invite_v1"
+                          value={customName}
+                          onChange={(e) => setCustomName(e.target.value)}
+                          className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs font-mono text-foreground disabled:opacity-60"
                         />
                       </div>
-                    ))}
+                      <div>
+                        <label
+                          htmlFor="wa-custom-category"
+                          className="block text-[11px] text-muted-foreground mb-1"
+                        >
+                          Category
+                        </label>
+                        <select
+                          id="wa-custom-category"
+                          value={customCategory}
+                          onChange={(e) =>
+                            setCustomCategory(
+                              e.target.value as "UTILITY" | "MARKETING" | "AUTHENTICATION",
+                            )
+                          }
+                          className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                        >
+                          <option value="UTILITY">UTILITY</option>
+                          <option value="MARKETING">MARKETING</option>
+                          <option value="AUTHENTICATION">AUTHENTICATION (OTP)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="wa-custom-language"
+                          className="block text-[11px] text-muted-foreground mb-1"
+                        >
+                          Language Code
+                        </label>
+                        <select
+                          id="wa-custom-language"
+                          disabled={Boolean(editingTemplateId)}
+                          value={customLanguage}
+                          onChange={(e) => setCustomLanguage(e.target.value)}
+                          className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground disabled:opacity-60"
+                        >
+                          {WHATSAPP_TEMPLATE_LANGUAGES.map((lang) => (
+                            <option key={lang.code} value={lang.code}>
+                              {lang.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {!editingTemplateId && (
+                      <div>
+                        <label
+                          htmlFor="wa-custom-stage"
+                          className="block text-[11px] text-muted-foreground mb-1"
+                        >
+                          Assign to Hiring Stage (optional — overrides default ScalePods template
+                          once approved)
+                        </label>
+                        <select
+                          id="wa-custom-stage"
+                          value={customStage}
+                          onChange={(e) => setCustomStage(e.target.value)}
+                          className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                        >
+                          <option value="">None (Standalone template)</option>
+                          <option value="interview_invite">Interview Invite</option>
+                          <option value="booking_reminder_day1">Booking Reminder (Day 1)</option>
+                          <option value="booking_reminder_day3">Booking Reminder (Day 3)</option>
+                          <option value="booking_final_notice">Booking Final Notice</option>
+                          <option value="pre_interview_24h">Pre-Interview (24h Reminder)</option>
+                          <option value="interview_link_today">Interview Link Today</option>
+                          <option value="assignment_issued">Assignment Issued</option>
+                          <option value="assignment_reminder_24h">Assignment Reminder (24h)</option>
+                          <option value="ai_interview_invite">AI Interview Invite</option>
+                          <option value="ai_interview_reminder_day1">
+                            AI Interview Reminder (Day 1)
+                          </option>
+                          <option value="ai_interview_reminder_day3">
+                            AI Interview Reminder (Day 3)
+                          </option>
+                          <option value="ai_interview_final_notice">
+                            AI Interview Final Notice
+                          </option>
+                          <option value="result_next_round">Result: Next Round</option>
+                          <option value="result_not_selected">Result: Not Selected</option>
+                        </select>
+                      </div>
+                    )}
+
+                    {customCategory === "AUTHENTICATION" ? (
+                      <div className="rounded-md border border-border/50 bg-background/40 p-2.5 space-y-2 text-xs">
+                        <p className="text-muted-foreground">
+                          Authentication templates use Meta&apos;s verified OTP copy &amp; Copy Code
+                          button automatically.
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <label
+                            htmlFor="wa-auth-expiry"
+                            className="text-[11px] text-muted-foreground"
+                          >
+                            Code expiration (minutes, 1–90):
+                          </label>
+                          <input
+                            id="wa-auth-expiry"
+                            type="number"
+                            min={1}
+                            max={90}
+                            value={authCodeExpiryMinutes}
+                            onChange={(e) => setAuthCodeExpiryMinutes(Number(e.target.value) || 10)}
+                            className="w-20 h-7 rounded-md border border-border bg-background px-2 text-xs"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {/* Header Builder */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div>
+                            <label
+                              htmlFor="wa-custom-header-fmt"
+                              className="block text-[11px] text-muted-foreground mb-1"
+                            >
+                              Header (optional)
+                            </label>
+                            <select
+                              id="wa-custom-header-fmt"
+                              value={customHeaderFormat}
+                              onChange={(e) =>
+                                setCustomHeaderFormat(
+                                  e.target.value as WhatsAppTemplateHeaderFormat,
+                                )
+                              }
+                              className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground"
+                            >
+                              <option value="NONE">None</option>
+                              <option value="TEXT">Text (max 60 chars)</option>
+                              <option value="IMAGE">Image</option>
+                              <option value="VIDEO">Video</option>
+                              <option value="DOCUMENT">Document (PDF)</option>
+                            </select>
+                          </div>
+
+                          {customHeaderFormat === "TEXT" && (
+                            <>
+                              <div>
+                                <label
+                                  htmlFor="wa-custom-header-text"
+                                  className="block text-[11px] text-muted-foreground mb-1"
+                                >
+                                  Header Text
+                                </label>
+                                <input
+                                  id="wa-custom-header-text"
+                                  type="text"
+                                  maxLength={60}
+                                  placeholder="e.g. Interview Invite — {{1}}"
+                                  value={customHeaderText}
+                                  onChange={(e) => setCustomHeaderText(e.target.value)}
+                                  className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                                />
+                              </div>
+                              {extractTemplateVariableCount(customHeaderText) > 0 && (
+                                <div>
+                                  <label
+                                    htmlFor="wa-custom-header-sample"
+                                    className="block text-[11px] text-muted-foreground mb-1"
+                                  >
+                                    Header Sample {"{{1}}"}
+                                  </label>
+                                  <input
+                                    id="wa-custom-header-sample"
+                                    type="text"
+                                    placeholder="Acme Corp"
+                                    value={customHeaderExample}
+                                    onChange={(e) => setCustomHeaderExample(e.target.value)}
+                                    className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                                  />
+                                </div>
+                              )}
+                            </>
+                          )}
+
+                          {(customHeaderFormat === "IMAGE" ||
+                            customHeaderFormat === "VIDEO" ||
+                            customHeaderFormat === "DOCUMENT") && (
+                            <div className="sm:col-span-2">
+                              <span className="block text-[11px] text-muted-foreground mb-1">
+                                Sample {customHeaderFormat.toLowerCase()} for Meta review
+                              </span>
+                              <div className="flex items-center gap-2">
+                                <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs hover:bg-muted/50">
+                                  {uploadingSampleMedia ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <Upload className="h-3 w-3" />
+                                  )}
+                                  <span>{customHeaderFileName || "Upload sample file"}</span>
+                                  <input
+                                    type="file"
+                                    className="hidden"
+                                    accept={
+                                      customHeaderFormat === "IMAGE"
+                                        ? "image/png,image/jpeg"
+                                        : customHeaderFormat === "VIDEO"
+                                          ? "video/mp4"
+                                          : "application/pdf"
+                                    }
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) void handleUploadTemplateSample(f);
+                                    }}
+                                  />
+                                </label>
+                                {customHeaderMediaHandle && (
+                                  <Badge
+                                    variant="outline"
+                                    className="border-emerald-500/30 text-emerald-500 text-[10px]"
+                                  >
+                                    Uploaded
+                                  </Badge>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Body */}
+                        <div>
+                          <label
+                            htmlFor="wa-custom-body"
+                            className="block text-[11px] text-muted-foreground mb-1"
+                          >
+                            Message Body (max 1,024 chars; cannot start or end with a{" "}
+                            {"{{variable}}"})
+                          </label>
+                          <textarea
+                            id="wa-custom-body"
+                            required
+                            maxLength={1024}
+                            rows={3}
+                            value={customBody}
+                            onChange={(e) => setCustomBody(e.target.value)}
+                            className="w-full rounded-md border border-border bg-background p-2.5 text-xs text-foreground"
+                          />
+                        </div>
+
+                        {extractTemplateVariableCount(customBody) > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {Array.from(
+                              { length: extractTemplateVariableCount(customBody) },
+                              (_, i) => i + 1,
+                            ).map((varNum) => (
+                              <div key={`wa-var-${varNum}`}>
+                                <label
+                                  htmlFor={`wa-custom-example-${varNum}`}
+                                  className="block text-[11px] text-muted-foreground mb-1"
+                                >
+                                  Sample for {`{{${varNum}}}`}
+                                </label>
+                                <input
+                                  id={`wa-custom-example-${varNum}`}
+                                  type="text"
+                                  required
+                                  value={customExamples[varNum - 1] || ""}
+                                  onChange={(e) => {
+                                    const next = [...customExamples];
+                                    next[varNum - 1] = e.target.value;
+                                    setCustomExamples(next);
+                                  }}
+                                  className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Footer */}
+                        <div>
+                          <label
+                            htmlFor="wa-custom-footer"
+                            className="block text-[11px] text-muted-foreground mb-1"
+                          >
+                            Footer (optional, static text max 60 chars)
+                          </label>
+                          <input
+                            id="wa-custom-footer"
+                            type="text"
+                            maxLength={60}
+                            placeholder="e.g. Reply STOP to opt out"
+                            value={customFooter}
+                            onChange={(e) => setCustomFooter(e.target.value)}
+                            className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground"
+                          />
+                        </div>
+
+                        {/* Buttons Builder */}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] text-muted-foreground">
+                              Buttons (optional, max 10)
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-6 px-2 text-[10px]"
+                                onClick={() =>
+                                  setCustomButtons((prev) => [
+                                    ...prev,
+                                    { type: "QUICK_REPLY", text: "Confirm" },
+                                  ])
+                                }
+                              >
+                                + Quick Reply
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-6 px-2 text-[10px]"
+                                onClick={() =>
+                                  setCustomButtons((prev) => [
+                                    ...prev,
+                                    {
+                                      type: "URL",
+                                      text: "Open Link",
+                                      url: "https://scalepods.tech",
+                                    },
+                                  ])
+                                }
+                              >
+                                + URL
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-6 px-2 text-[10px]"
+                                onClick={() =>
+                                  setCustomButtons((prev) => [
+                                    ...prev,
+                                    {
+                                      type: "PHONE_NUMBER",
+                                      text: "Call Us",
+                                      phone_number: "+14155550100",
+                                    },
+                                  ])
+                                }
+                              >
+                                + Phone
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-6 px-2 text-[10px]"
+                                onClick={() =>
+                                  setCustomButtons((prev) => [
+                                    ...prev,
+                                    {
+                                      type: "FLOW",
+                                      text: "Book Slot",
+                                      flow_id: "",
+                                      flow_action: "navigate",
+                                    },
+                                  ])
+                                }
+                              >
+                                + Flow
+                              </Button>
+                            </div>
+                          </div>
+
+                          {customButtons.map((btn, idx) => (
+                            <div
+                              key={`${btn.type}-${btn.type === "COPY_CODE" ? btn.example : btn.text}`}
+                              className="flex flex-wrap items-center gap-1.5 rounded-md border border-border/50 bg-background/40 p-1.5"
+                            >
+                              <Badge variant="outline" className="text-[10px] shrink-0">
+                                {btn.type}
+                              </Badge>
+                              {btn.type !== "COPY_CODE" && (
+                                <input
+                                  type="text"
+                                  maxLength={25}
+                                  placeholder="Button label"
+                                  value={btn.text}
+                                  onChange={(e) => {
+                                    const next = [...customButtons];
+                                    next[idx] = { ...btn, text: e.target.value };
+                                    setCustomButtons(next);
+                                  }}
+                                  className="h-7 w-36 rounded border border-border bg-background px-2 text-xs"
+                                />
+                              )}
+                              {btn.type === "URL" && (
+                                <input
+                                  type="url"
+                                  placeholder="https://..."
+                                  value={btn.url}
+                                  onChange={(e) => {
+                                    const next = [...customButtons];
+                                    next[idx] = { ...btn, url: e.target.value };
+                                    setCustomButtons(next);
+                                  }}
+                                  className="h-7 flex-1 min-w-40 rounded border border-border bg-background px-2 text-xs"
+                                />
+                              )}
+                              {btn.type === "PHONE_NUMBER" && (
+                                <input
+                                  type="text"
+                                  placeholder="+91..."
+                                  value={btn.phone_number}
+                                  onChange={(e) => {
+                                    const next = [...customButtons];
+                                    next[idx] = { ...btn, phone_number: e.target.value };
+                                    setCustomButtons(next);
+                                  }}
+                                  className="h-7 flex-1 min-w-32 rounded border border-border bg-background px-2 text-xs"
+                                />
+                              )}
+                              {btn.type === "FLOW" && (
+                                <input
+                                  type="text"
+                                  placeholder="Meta Flow ID"
+                                  value={btn.flow_id || ""}
+                                  onChange={(e) => {
+                                    const next = [...customButtons];
+                                    next[idx] = { ...btn, flow_id: e.target.value };
+                                    setCustomButtons(next);
+                                  }}
+                                  className="h-7 flex-1 min-w-32 rounded border border-border bg-background px-2 text-xs font-mono"
+                                />
+                              )}
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 w-7 p-0 text-muted-foreground hover:text-rose-500"
+                                onClick={() =>
+                                  setCustomButtons((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </Button>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
                   </div>
-                )}
+
+                  {/* Live WhatsApp Bubble Preview */}
+                  <div className="rounded-lg border border-border/50 bg-emerald-950/20 p-3 flex flex-col justify-between">
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                        Live WhatsApp Preview
+                      </div>
+                      <div className="rounded-lg bg-card border border-border/60 p-2.5 shadow-xs space-y-1.5 text-xs">
+                        {customCategory !== "AUTHENTICATION" &&
+                          customHeaderFormat === "TEXT" &&
+                          customHeaderText && (
+                            <div className="font-semibold text-foreground">
+                              {customHeaderText.replace("{{1}}", customHeaderExample || "{{1}}")}
+                            </div>
+                          )}
+                        {customCategory !== "AUTHENTICATION" &&
+                          (customHeaderFormat === "IMAGE" ||
+                            customHeaderFormat === "VIDEO" ||
+                            customHeaderFormat === "DOCUMENT") && (
+                            <div className="rounded bg-muted/60 px-2 py-3 text-center text-[11px] text-muted-foreground">
+                              [{customHeaderFormat} HEADER
+                              {customHeaderFileName ? `: ${customHeaderFileName}` : ""}]
+                            </div>
+                          )}
+                        <div className="whitespace-pre-wrap text-foreground leading-relaxed">
+                          {customCategory === "AUTHENTICATION"
+                            ? "123456 is your verification code. For your security, do not share this code."
+                            : customBody.replace(/\{\{(\d+)\}\}/g, (_, n) => {
+                                const idx = Number(n) - 1;
+                                return customExamples[idx]?.trim() || `{{${n}}}`;
+                              })}
+                        </div>
+                        {customCategory === "AUTHENTICATION" ? (
+                          <div className="text-[10px] text-muted-foreground">
+                            This code expires in {authCodeExpiryMinutes} minutes.
+                          </div>
+                        ) : (
+                          customFooter && (
+                            <div className="text-[10px] text-muted-foreground">{customFooter}</div>
+                          )
+                        )}
+                        {customCategory === "AUTHENTICATION" ? (
+                          <div className="pt-1.5 border-t border-border/50 text-center text-[11px] font-medium text-sky-500">
+                            Copy Code
+                          </div>
+                        ) : (
+                          customButtons.length > 0 && (
+                            <div className="pt-1.5 border-t border-border/50 space-y-1">
+                              {customButtons.map((btn) => (
+                                <div
+                                  key={`prev-${btn.type}-${btn.type === "COPY_CODE" ? btn.example : btn.text}`}
+                                  className="rounded border border-border/50 py-1 text-center text-[11px] font-medium text-sky-500"
+                                >
+                                  {btn.type === "COPY_CODE" ? "Copy Code" : btn.text}
+                                </div>
+                              ))}
+                            </div>
+                          )
+                        )}
+                      </div>
+                    </div>
+                    <div className="pt-2 text-[10px] text-muted-foreground">
+                      Category: <strong className="text-foreground">{customCategory}</strong> ·{" "}
+                      {customLanguage}
+                    </div>
+                  </div>
+                </div>
 
                 <div className="flex items-center justify-end gap-2 pt-1">
                   <Button
@@ -1384,7 +2261,10 @@ export function ChannelIntegrationsManager({
                     variant="ghost"
                     size="sm"
                     className="h-8 text-xs"
-                    onClick={() => setShowCreateTemplate(false)}
+                    onClick={() => {
+                      resetTemplateForm();
+                      setShowCreateTemplate(false);
+                    }}
                   >
                     Cancel
                   </Button>
@@ -1395,7 +2275,7 @@ export function ChannelIntegrationsManager({
                     disabled={creatingTemplate}
                   >
                     {creatingTemplate && <Loader2 className="h-3 w-3 animate-spin" />}
-                    <span>Submit for Approval</span>
+                    <span>{editingTemplateId ? "Save & Re-submit" : "Submit for Approval"}</span>
                   </Button>
                 </div>
               </form>
@@ -1421,21 +2301,59 @@ export function ChannelIntegrationsManager({
                             Custom
                           </Badge>
                         )}
+                        {tmpl.previous_category && tmpl.previous_category !== tmpl.category && (
+                          <Badge
+                            variant="outline"
+                            className="text-[9px] px-1 py-0 border-amber-500/30 text-amber-500 shrink-0"
+                          >
+                            {tmpl.previous_category} → {tmpl.category}
+                          </Badge>
+                        )}
                       </div>
-                      <Badge
-                        variant="outline"
-                        className={
-                          tmpl.status === "APPROVED"
-                            ? "border-emerald-500/30 text-emerald-500 text-[10px] shrink-0"
-                            : tmpl.status === "PENDING"
-                              ? "border-amber-500/30 text-amber-500 text-[10px] shrink-0"
-                              : tmpl.status === "REJECTED" || tmpl.status === "ERROR"
-                                ? "border-rose-500/30 text-rose-500 text-[10px] shrink-0"
-                                : "border-border text-muted-foreground text-[10px] shrink-0"
-                        }
-                      >
-                        {tmpl.status}
-                      </Badge>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Badge
+                          variant="outline"
+                          className={
+                            tmpl.status === "APPROVED"
+                              ? "border-emerald-500/30 text-emerald-500 text-[10px] shrink-0"
+                              : tmpl.status === "PENDING"
+                                ? "border-amber-500/30 text-amber-500 text-[10px] shrink-0"
+                                : tmpl.status === "REJECTED" || tmpl.status === "ERROR"
+                                  ? "border-rose-500/30 text-rose-500 text-[10px] shrink-0"
+                                  : "border-border text-muted-foreground text-[10px] shrink-0"
+                          }
+                        >
+                          {tmpl.status}
+                        </Badge>
+                        {tmpl.is_custom && tmpl.meta_id && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-5 px-1.5 text-[10px] text-muted-foreground hover:text-foreground"
+                            onClick={() => handleStartEditTemplate(tmpl)}
+                          >
+                            Edit
+                          </Button>
+                        )}
+                        {tmpl.is_custom && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-5 w-5 p-0 text-muted-foreground hover:text-rose-500"
+                            disabled={deletingTemplateName === tmpl.name}
+                            onClick={() => handleDeleteCustomTemplate(tmpl.name, tmpl.meta_id)}
+                            title="Delete template from Meta"
+                          >
+                            {deletingTemplateName === tmpl.name ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3 w-3" />
+                            )}
+                          </Button>
+                        )}
+                      </div>
                     </div>
                     {(tmpl.status === "ERROR" || tmpl.status === "REJECTED") &&
                       (tmpl.error || tmpl.rejected_reason) && (

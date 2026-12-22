@@ -10,6 +10,7 @@ import {
   FileText,
   Loader2,
   MessageSquare,
+  Paperclip,
   RefreshCw,
   Send,
 } from "lucide-react";
@@ -76,6 +77,7 @@ interface WhatsAppThreadResponse {
   whatsapp_agent_enabled?: boolean;
   messages: WhatsAppThreadMessage[];
   window: WhatsAppWindowInfo;
+  approved_templates?: Array<{ name: string; language: string; category?: string }>;
   sender: {
     is_fallback: boolean;
     phone_number: string;
@@ -121,6 +123,9 @@ export function WhatsAppChatPanel({
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [sendingAttachment, setSendingAttachment] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState("");
+  const [templateParams, setTemplateParams] = useState("");
   const [draft, setDraft] = useState("");
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -205,6 +210,103 @@ export function WhatsAppChatPanel({
       showToast("WhatsApp reply sent", { kind: "success" });
     } catch {
       showErrorToast("Network error sending WhatsApp message");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSendAttachment = async (file: File) => {
+    if (sendingAttachment) return;
+    setSendingAttachment(true);
+    try {
+      const token = await accessToken();
+      const fd = new FormData();
+      fd.append("file", file);
+      if (draft.trim()) fd.append("caption", draft.trim());
+      if (applicationId) fd.append("application_id", applicationId);
+
+      const res = await fetch(`/api/candidates/${candidateId}/whatsapp/send`, {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: fd,
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        message?: WhatsAppThreadMessage;
+        window?: WhatsAppWindowInfo;
+      };
+      if (!res.ok) {
+        showErrorToast(json.error || "Failed to send attachment");
+        return;
+      }
+      setDraft("");
+      if (json.message) {
+        setThread((prev) =>
+          prev
+            ? {
+                ...prev,
+                messages: [...prev.messages, json.message as WhatsAppThreadMessage],
+                window: json.window ?? prev.window,
+              }
+            : prev,
+        );
+      } else {
+        await fetchThread();
+      }
+      showToast("WhatsApp attachment sent", { kind: "success" });
+    } catch {
+      showErrorToast("Network error sending WhatsApp attachment");
+    } finally {
+      setSendingAttachment(false);
+    }
+  };
+
+  const handleSendTemplate = async () => {
+    if (!selectedTemplate || sending) return;
+    setSending(true);
+    try {
+      const token = await accessToken();
+      const tmpl = thread?.approved_templates?.find((t) => t.name === selectedTemplate);
+      const bodyParams = templateParams
+        .split("|")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch(`/api/candidates/${candidateId}/whatsapp/send`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          type: "template",
+          template_name: selectedTemplate,
+          language_code: tmpl?.language || "en",
+          body_params: bodyParams.length > 0 ? bodyParams : undefined,
+          application_id: applicationId ?? null,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        message?: WhatsAppThreadMessage;
+      };
+      if (!res.ok) {
+        showErrorToast(json.error || "Failed to send template");
+        return;
+      }
+      setSelectedTemplate("");
+      setTemplateParams("");
+      if (json.message) {
+        setThread((prev) =>
+          prev
+            ? { ...prev, messages: [...prev.messages, json.message as WhatsAppThreadMessage] }
+            : prev,
+        );
+      } else {
+        await fetchThread();
+      }
+      showToast("WhatsApp template sent", { kind: "success" });
+    } catch {
+      showErrorToast("Network error sending WhatsApp template");
     } finally {
       setSending(false);
     }
@@ -369,7 +471,74 @@ export function WhatsAppChatPanel({
       </div>
 
       {/* Composer */}
+      {!windowOpen && !optOut && (thread?.approved_templates?.length ?? 0) > 0 && (
+        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-2.5 space-y-2">
+          <div className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+            24h window closed — send an approved Meta template to re-engage:
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedTemplate}
+              onChange={(e) => setSelectedTemplate(e.target.value)}
+              className="h-8 flex-1 min-w-44 rounded-md border border-border bg-background px-2 text-xs"
+            >
+              <option value="">Select approved template...</option>
+              {thread?.approved_templates?.map((t) => (
+                <option key={t.name} value={t.name}>
+                  {t.name} ({t.language})
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Variables (pipe-separated, e.g. Aarav | SWE | Acme)"
+              value={templateParams}
+              onChange={(e) => setTemplateParams(e.target.value)}
+              className="h-8 flex-1 min-w-48 rounded-md border border-border bg-background px-2.5 text-xs"
+            />
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 px-3 text-xs gap-1"
+              disabled={!selectedTemplate || sending}
+              onClick={() => void handleSendTemplate()}
+            >
+              {sending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              <span>Send Template</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       <div className="flex items-stretch gap-2">
+        <label
+          className={cn(
+            "inline-flex items-center justify-center rounded-xl border border-border/70 bg-background px-3 cursor-pointer hover:bg-muted/40 transition-colors shrink-0",
+            (!windowOpen || optOut || sendingAttachment) && "opacity-50 pointer-events-none",
+          )}
+          title="Attach image or document"
+        >
+          {sendingAttachment ? (
+            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+          ) : (
+            <Paperclip className="h-4 w-4 text-muted-foreground" />
+          )}
+          <input
+            type="file"
+            className="hidden"
+            accept="image/*,application/pdf,video/mp4,audio/*"
+            disabled={!windowOpen || optOut || sendingAttachment}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleSendAttachment(f);
+              e.currentTarget.value = "";
+            }}
+          />
+        </label>
         <Textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -384,7 +553,7 @@ export function WhatsAppChatPanel({
               ? "Candidate opted out of WhatsApp messages."
               : windowOpen
                 ? "Write a WhatsApp reply... (Enter to send)"
-                : "24h window closed — waiting for candidate to reply on WhatsApp"
+                : "24h window closed — use an approved template above or wait for reply"
           }
           disabled={!windowOpen || optOut || sending}
           rows={2}

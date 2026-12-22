@@ -23,12 +23,36 @@ export interface WhatsAppTemplateStatusRecord {
   language: string;
   status: WhatsAppTemplateStatus;
   category?: string;
+  previous_category?: string;
   meta_id?: string;
   rejected_reason?: string;
   error?: string;
   is_custom?: boolean;
+  components?: Array<Record<string, unknown>>;
   updated_at: string;
 }
+
+export const WHATSAPP_TEMPLATE_LANGUAGES = [
+  { code: "en", label: "en (English — Recommended)" },
+  { code: "en_US", label: "en_US (English US)" },
+  { code: "en_GB", label: "en_GB (English UK)" },
+  { code: "hi", label: "hi (Hindi)" },
+  { code: "es", label: "es (Spanish)" },
+  { code: "es_ES", label: "es_ES (Spanish Spain)" },
+  { code: "es_MX", label: "es_MX (Spanish Mexico)" },
+  { code: "fr", label: "fr (French)" },
+  { code: "de", label: "de (German)" },
+  { code: "pt_BR", label: "pt_BR (Portuguese Brazil)" },
+  { code: "ar", label: "ar (Arabic)" },
+  { code: "id", label: "id (Indonesian)" },
+  { code: "it", label: "it (Italian)" },
+  { code: "ja", label: "ja (Japanese)" },
+  { code: "ko", label: "ko (Korean)" },
+  { code: "nl", label: "nl (Dutch)" },
+  { code: "ru", label: "ru (Russian)" },
+  { code: "tr", label: "tr (Turkish)" },
+  { code: "zh_CN", label: "zh_CN (Chinese Simplified)" },
+] as const;
 
 export interface WhatsAppTemplatesSummary {
   total: number;
@@ -496,6 +520,7 @@ export async function fetchWabaTemplateStatuses({
       meta_id: item.id,
       rejected_reason: item.rejected_reason,
       is_custom: true,
+      ...(item.components ? { components: item.components } : {}),
       updated_at: now,
     };
   }
@@ -648,6 +673,7 @@ export async function provisionWhatsAppTemplates({
       meta_id: item.id,
       rejected_reason: item.rejected_reason,
       is_custom: true,
+      ...(item.components ? { components: item.components } : {}),
       updated_at: now,
     };
   }
@@ -660,12 +686,40 @@ export async function provisionWhatsAppTemplates({
   };
 }
 
+export type WhatsAppTemplateHeaderFormat = "NONE" | "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
+
+export interface WhatsAppTemplateHeaderInput {
+  format: WhatsAppTemplateHeaderFormat;
+  text?: string;
+  exampleText?: string;
+  mediaHandle?: string;
+}
+
+export type WhatsAppTemplateButtonInput =
+  | { type: "QUICK_REPLY"; text: string }
+  | { type: "URL"; text: string; url: string; exampleUrl?: string }
+  | { type: "PHONE_NUMBER"; text: string; phone_number: string }
+  | { type: "COPY_CODE"; example: string }
+  | {
+      type: "FLOW";
+      text: string;
+      flow_id?: string;
+      flow_name?: string;
+      flow_action?: "navigate" | "data_exchange";
+      navigate_screen?: string;
+    };
+
 export interface CreateCustomTemplateInput {
   name: string;
   language?: string;
   category?: "UTILITY" | "MARKETING" | "AUTHENTICATION";
   bodyText: string;
   exampleValues?: string[];
+  header?: WhatsAppTemplateHeaderInput;
+  footerText?: string;
+  buttons?: WhatsAppTemplateButtonInput[];
+  addSecurityRecommendation?: boolean;
+  codeExpirationMinutes?: number;
 }
 
 export function extractTemplateVariableCount(bodyText: string): number {
@@ -678,31 +732,291 @@ export function extractTemplateVariableCount(bodyText: string): number {
   return max;
 }
 
-export function validateCustomTemplateInput(input: CreateCustomTemplateInput): string | null {
+export function validateCustomTemplateInput(
+  input: CreateCustomTemplateInput,
+  options?: { skipNameCheck?: boolean },
+): string | null {
   const name = input.name.trim();
-  if (!/^[a-z0-9_]{1,512}$/.test(name)) {
+  if (!options?.skipNameCheck && !/^[a-z0-9_]{1,512}$/.test(name)) {
     return "Template name must contain only lowercase letters, numbers, and underscores.";
   }
 
-  const body = input.bodyText.trim();
-  if (!body) {
-    return "Template body text is required.";
-  }
-  if (/^\{\{\d+\}\}/.test(body) || /\{\{\d+\}\}$/.test(body)) {
-    return "Meta does not allow templates to start or end with a {{variable}}. Add text before/after variables.";
+  const category = input.category || "UTILITY";
+
+  if (input.header && input.header.format !== "NONE") {
+    if (input.header.format === "TEXT") {
+      const hText = (input.header.text || "").trim();
+      if (!hText) return "Header text is required when header type is TEXT.";
+      if (hText.length > 60) return "Header text cannot exceed 60 characters.";
+      if (extractTemplateVariableCount(hText) > 1) {
+        return "Header text supports at most 1 variable ({{1}}).";
+      }
+      if (extractTemplateVariableCount(hText) === 1 && !(input.header.exampleText || "").trim()) {
+        return "Sample value is required for header variable {{1}}.";
+      }
+    } else if (!String(input.header.mediaHandle || "").trim()) {
+      return `A sample ${input.header.format.toLowerCase()} upload is required for media headers.`;
+    }
   }
 
-  const varCount = extractTemplateVariableCount(body);
-  if (varCount > 0) {
-    const examples = input.exampleValues || [];
-    for (let i = 0; i < varCount; i += 1) {
-      if (!String(examples[i] || "").trim()) {
-        return `Sample value is required for variable {{${i + 1}}}.`;
+  if (category !== "AUTHENTICATION") {
+    const body = input.bodyText.trim();
+    if (!body) {
+      return "Template body text is required.";
+    }
+    if (body.length > 1024) {
+      return "Template body cannot exceed 1,024 characters.";
+    }
+    if (/^\{\{\d+\}\}/.test(body) || /\{\{\d+\}\}$/.test(body)) {
+      return "Meta does not allow templates to start or end with a {{variable}}. Add text before/after variables.";
+    }
+
+    const varCount = extractTemplateVariableCount(body);
+    if (varCount > 0) {
+      const examples = input.exampleValues || [];
+      for (let i = 0; i < varCount; i += 1) {
+        if (!String(examples[i] || "").trim()) {
+          return `Sample value is required for variable {{${i + 1}}}.`;
+        }
+      }
+    }
+  }
+
+  if (input.footerText && input.footerText.trim().length > 60) {
+    return "Footer text cannot exceed 60 characters.";
+  }
+  if (input.footerText && /\{\{\d+\}\}/.test(input.footerText)) {
+    return "Meta does not allow variables in template footers.";
+  }
+
+  if (input.buttons && input.buttons.length > 0) {
+    if (input.buttons.length > 10) {
+      return "Meta allows at most 10 buttons per template.";
+    }
+    let urlCount = 0;
+    let phoneCount = 0;
+    let copyCount = 0;
+    let flowCount = 0;
+    for (const btn of input.buttons) {
+      if (btn.type !== "COPY_CODE") {
+        const label = (btn.text || "").trim();
+        if (!label) return "Every button must have label text.";
+        if (label.length > 25) return "Button text cannot exceed 25 characters.";
+      }
+      if (btn.type === "URL") {
+        urlCount += 1;
+        if (urlCount > 2) return "Meta allows at most 2 URL buttons per template.";
+        const url = (btn.url || "").trim();
+        if (!/^https?:\/\//i.test(url)) {
+          return "URL button link must start with http:// or https://.";
+        }
+        if (/\{\{1\}\}/.test(url) && !(btn.exampleUrl || "").trim()) {
+          return "Sample URL is required for dynamic URL buttons.";
+        }
+      } else if (btn.type === "PHONE_NUMBER") {
+        phoneCount += 1;
+        if (phoneCount > 1) return "Meta allows at most 1 phone number button per template.";
+        if (!/^\+?[0-9]{7,15}$/.test((btn.phone_number || "").replace(/[\s()-]/g, ""))) {
+          return "Phone button requires a valid E.164 phone number.";
+        }
+      } else if (btn.type === "COPY_CODE") {
+        copyCount += 1;
+        if (copyCount > 1) return "Meta allows at most 1 copy-code button per template.";
+        if (!(btn.example || "").trim()) return "Sample code is required for copy-code button.";
+      } else if (btn.type === "FLOW") {
+        flowCount += 1;
+        if (flowCount > 1) return "Meta allows at most 1 Flow button per template.";
+        if (!btn.flow_id && !btn.flow_name) {
+          return "Flow button requires a Flow ID or Flow name.";
+        }
       }
     }
   }
 
   return null;
+}
+
+export function buildTemplateComponents(
+  input: CreateCustomTemplateInput,
+): Array<Record<string, unknown>> {
+  const category = input.category || "UTILITY";
+  const components: Array<Record<string, unknown>> = [];
+
+  if (input.header && input.header.format !== "NONE") {
+    if (input.header.format === "TEXT") {
+      const hText = (input.header.text || "").trim();
+      const headerComp: Record<string, unknown> = {
+        type: "HEADER",
+        format: "TEXT",
+        text: hText,
+      };
+      if (extractTemplateVariableCount(hText) === 1 && input.header.exampleText) {
+        headerComp.example = { header_text: [input.header.exampleText.trim()] };
+      }
+      components.push(headerComp);
+    } else {
+      components.push({
+        type: "HEADER",
+        format: input.header.format,
+        example: {
+          header_handle: [String(input.header.mediaHandle || "").trim()],
+        },
+      });
+    }
+  }
+
+  if (category === "AUTHENTICATION") {
+    const authBody: Record<string, unknown> = {
+      type: "BODY",
+    };
+    if (input.addSecurityRecommendation !== false) {
+      authBody.add_security_recommendation = true;
+    }
+    components.push(authBody);
+
+    if (input.codeExpirationMinutes && input.codeExpirationMinutes > 0) {
+      components.push({
+        type: "FOOTER",
+        code_expiration_minutes: Math.min(90, Math.max(1, input.codeExpirationMinutes)),
+      });
+    }
+
+    components.push({
+      type: "BUTTONS",
+      buttons: [
+        {
+          type: "OTP",
+          otp_type: "COPY_CODE",
+          text: "Copy Code",
+        },
+      ],
+    });
+    return components;
+  }
+
+  const body = input.bodyText.trim();
+  const varCount = extractTemplateVariableCount(body);
+  const bodyComponent: Record<string, unknown> = {
+    type: "BODY",
+    text: body,
+  };
+  if (varCount > 0) {
+    bodyComponent.example = {
+      body_text: [(input.exampleValues || []).slice(0, varCount).map((v) => v.trim())],
+    };
+  }
+  components.push(bodyComponent);
+
+  if (input.footerText?.trim()) {
+    components.push({
+      type: "FOOTER",
+      text: input.footerText.trim(),
+    });
+  }
+
+  if (input.buttons && input.buttons.length > 0) {
+    const mappedButtons = input.buttons.map((btn) => {
+      if (btn.type === "QUICK_REPLY") {
+        return { type: "QUICK_REPLY", text: btn.text.trim() };
+      }
+      if (btn.type === "URL") {
+        const out: Record<string, unknown> = {
+          type: "URL",
+          text: btn.text.trim(),
+          url: btn.url.trim(),
+        };
+        if (/\{\{1\}\}/.test(btn.url) && btn.exampleUrl) {
+          out.example = [btn.exampleUrl.trim()];
+        }
+        return out;
+      }
+      if (btn.type === "PHONE_NUMBER") {
+        return {
+          type: "PHONE_NUMBER",
+          text: btn.text.trim(),
+          phone_number: btn.phone_number.trim(),
+        };
+      }
+      if (btn.type === "COPY_CODE") {
+        return {
+          type: "COPY_CODE",
+          example: btn.example.trim(),
+        };
+      }
+      return {
+        type: "FLOW",
+        text: btn.text.trim(),
+        ...(btn.flow_id ? { flow_id: btn.flow_id } : {}),
+        ...(btn.flow_name ? { flow_name: btn.flow_name } : {}),
+        flow_action: btn.flow_action || "navigate",
+        ...(btn.navigate_screen ? { navigate_screen: btn.navigate_screen } : {}),
+      };
+    });
+
+    components.push({
+      type: "BUTTONS",
+      buttons: mappedButtons,
+    });
+  }
+
+  return components;
+}
+
+/**
+ * Uploads a sample media file via Meta's Resumable Upload API and returns the `header_handle` (`h`)
+ * required for IMAGE / VIDEO / DOCUMENT template headers or Business Profile avatars.
+ */
+export async function uploadMetaResumableMedia({
+  appId,
+  accessToken,
+  fileBuffer,
+  fileName,
+  mimeType,
+  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+}: {
+  appId: string;
+  accessToken: string;
+  fileBuffer: ArrayBuffer | Uint8Array;
+  fileName: string;
+  mimeType: string;
+  graphVersion?: string;
+}): Promise<string> {
+  const byteLength =
+    fileBuffer instanceof Uint8Array ? fileBuffer.byteLength : fileBuffer.byteLength;
+  const startUrl = new URL(
+    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(appId)}/uploads`,
+  );
+  startUrl.searchParams.set("file_name", fileName);
+  startUrl.searchParams.set("file_length", String(byteLength));
+  startUrl.searchParams.set("file_type", mimeType);
+  startUrl.searchParams.set("access_token", accessToken);
+
+  const startRes = await fetch(startUrl.toString(), { method: "POST" });
+  const startJson = (await startRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
+  if (!startRes.ok || !startJson.id) {
+    throw new Error(startJson.error?.message || `Meta upload session failed (${startRes.status})`);
+  }
+
+  const uploadRes = await fetch(`https://graph.facebook.com/${graphVersion}/${startJson.id}`, {
+    method: "POST",
+    headers: {
+      Authorization: `OAuth ${accessToken}`,
+      file_offset: "0",
+      "Content-Type": "application/octet-stream",
+    },
+    body: new Uint8Array(fileBuffer),
+  });
+  const uploadJson = (await uploadRes.json().catch(() => ({}))) as {
+    h?: string;
+    error?: { message?: string };
+  };
+  if (!uploadRes.ok || !uploadJson.h) {
+    throw new Error(uploadJson.error?.message || `Meta media upload failed (${uploadRes.status})`);
+  }
+  return uploadJson.h;
 }
 
 /**
@@ -727,18 +1041,7 @@ export async function createCustomWhatsAppTemplate({
   const name = input.name.trim();
   const language = (input.language || "en").trim();
   const category = input.category || "UTILITY";
-  const body = input.bodyText.trim();
-  const varCount = extractTemplateVariableCount(body);
-
-  const bodyComponent: Record<string, unknown> = {
-    type: "BODY",
-    text: body,
-  };
-  if (varCount > 0) {
-    bodyComponent.example = {
-      body_text: [(input.exampleValues || []).slice(0, varCount).map((v) => v.trim())],
-    };
-  }
+  const components = buildTemplateComponents(input);
 
   const res = await postTemplateWithRetry(
     `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates`,
@@ -747,7 +1050,7 @@ export async function createCustomWhatsAppTemplate({
       name,
       language,
       category,
-      components: [bodyComponent],
+      components,
     },
   );
 
@@ -764,6 +1067,92 @@ export async function createCustomWhatsAppTemplate({
     category,
     meta_id: created.id,
     is_custom: true,
+    components,
     updated_at: new Date().toISOString(),
   };
+}
+
+/**
+ * Edits an existing Meta WhatsApp template by its Meta template ID (`POST /{template_id}`).
+ */
+export async function editCustomWhatsAppTemplate({
+  templateId,
+  accessToken,
+  input,
+  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+}: {
+  templateId: string;
+  accessToken: string;
+  input: CreateCustomTemplateInput;
+  graphVersion?: string;
+}): Promise<WhatsAppTemplateStatusRecord> {
+  const validationError = validateCustomTemplateInput(input, { skipNameCheck: true });
+  if (validationError) {
+    throw new Error(validationError);
+  }
+
+  const category = input.category || "UTILITY";
+  const components = buildTemplateComponents(input);
+
+  const res = await postTemplateWithRetry(
+    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(templateId)}`,
+    accessToken,
+    {
+      category,
+      components,
+    },
+  );
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Meta (${res.status}): ${errText.slice(0, 300)}`);
+  }
+
+  return {
+    name: input.name.trim(),
+    language: (input.language || "en").trim(),
+    status: "PENDING",
+    category,
+    meta_id: templateId,
+    is_custom: true,
+    components,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+/**
+ * Deletes a WhatsApp message template from Meta (`DELETE /{waba_id}/message_templates?name=...`).
+ */
+export async function deleteWhatsAppTemplate({
+  wabaId,
+  accessToken,
+  name,
+  hsmId,
+  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+}: {
+  wabaId: string;
+  accessToken: string;
+  name: string;
+  hsmId?: string;
+  graphVersion?: string;
+}): Promise<void> {
+  const url = new URL(
+    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/message_templates`,
+  );
+  url.searchParams.set("name", name.trim());
+  if (hsmId) {
+    url.searchParams.set("hsm_id", hsmId.trim());
+  }
+
+  const res = await fetch(url.toString(), {
+    method: "DELETE",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Meta (${res.status}): ${errText.slice(0, 300)}`);
+  }
 }

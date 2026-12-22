@@ -9,14 +9,44 @@ import {
 } from "@/lib/channel-integrations";
 import { supabaseServer } from "@/lib/supabase/server";
 import { computeWhatsAppWindow } from "@/lib/whatsapp-inbound";
-import { sendWhatsAppTextMessage } from "@/lib/whatsapp-send";
+import {
+  markWhatsAppMessageRead,
+  sendWhatsAppInteractiveMessage,
+  sendWhatsAppMediaMessage,
+  sendWhatsAppReaction,
+  sendWhatsAppTemplateMessage,
+  sendWhatsAppTextMessage,
+  uploadWhatsAppMedia,
+} from "@/lib/whatsapp-send";
+import { SCALEPODS_WHATSAPP_TEMPLATES } from "@/lib/whatsapp-templates";
 
 export const dynamic = "force-dynamic";
 
-const sendBodySchema = z.object({
-  message: z.string().trim().min(1, "Message cannot be empty").max(4096, "Message too long"),
-  application_id: z.string().uuid().optional().nullable(),
-});
+const sendBodySchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("text").default("text"),
+    message: z.string().trim().min(1, "Message cannot be empty").max(4096, "Message too long"),
+    application_id: z.string().uuid().optional().nullable(),
+  }),
+  z.object({
+    type: z.literal("template"),
+    template_name: z.string().trim().min(1),
+    language_code: z.string().trim().default("en"),
+    body_params: z.array(z.string()).optional(),
+    application_id: z.string().uuid().optional().nullable(),
+  }),
+  z.object({
+    type: z.literal("interactive"),
+    interactive: z.record(z.string(), z.unknown()),
+    fallback_text: z.string().trim().min(1).max(1024),
+    application_id: z.string().uuid().optional().nullable(),
+  }),
+  z.object({
+    type: z.literal("reaction"),
+    target_wamid: z.string().trim().min(1),
+    emoji: z.string().trim().min(1).max(8),
+  }),
+]);
 
 async function getAuthenticatedContext(req: NextRequest): Promise<{
   user: User;
@@ -203,6 +233,45 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     (accountRow?.whatsapp_agent_settings as { enabled?: boolean } | null)?.enabled,
   );
 
+  // Mark latest inbound message as read (best-effort)
+  if (lastInbound?.provider_message_id) {
+    void markWhatsAppMessageRead({
+      accountId,
+      wamid: lastInbound.provider_message_id,
+    });
+  }
+
+  // Load approved templates so recruiter can re-open closed 24h windows
+  let approvedTemplates: Array<{ name: string; language: string; category?: string }> = [];
+  if (!sender.is_fallback) {
+    const { data: waRow } = await admin
+      .from("account_channel_integrations")
+      .select("metadata")
+      .eq("account_id", accountId)
+      .eq("channel", "whatsapp")
+      .eq("status", "active")
+      .maybeSingle();
+    const tmpls = (
+      waRow?.metadata as {
+        templates?: Record<
+          string,
+          { name: string; language: string; status: string; category?: string }
+        >;
+      } | null
+    )?.templates;
+    if (tmpls) {
+      approvedTemplates = Object.values(tmpls)
+        .filter((t) => t.status === "APPROVED")
+        .map((t) => ({ name: t.name, language: t.language || "en", category: t.category }));
+    }
+  } else {
+    approvedTemplates = SCALEPODS_WHATSAPP_TEMPLATES.map((t) => ({
+      name: t.name,
+      language: t.language,
+      category: t.category,
+    }));
+  }
+
   return NextResponse.json({
     candidate_id: candidate.id,
     candidate_phone: candidate.phone,
@@ -210,6 +279,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     whatsapp_agent_enabled: agentEnabled,
     messages: rows,
     window,
+    approved_templates: approvedTemplates,
     sender: {
       is_fallback: sender.is_fallback,
       phone_number: sender.phone_number || PLATFORM_FALLBACK_WHATSAPP_NUMBER,
@@ -220,7 +290,7 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 
 /**
  * POST /api/candidates/[id]/whatsapp/send
- * Sends a free-form WhatsApp reply to a candidate inside Meta's 24-hour customer service window.
+ * Sends a text, media attachment, interactive, template, or reaction WhatsApp message.
  */
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const auth = await getAuthenticatedContext(req);
@@ -228,15 +298,6 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const { user, db: admin } = auth;
-
-  const body = await req.json().catch(() => null);
-  const parsed = sendBodySchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: "Validation failed", details: parsed.error.flatten() },
-      { status: 400 },
-    );
-  }
 
   const { id } = await context.params;
   const { candidate, forbidden } = await resolveCandidateForUser(admin, user, id);
@@ -258,18 +319,118 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     return NextResponse.json({ error: "Candidate phone number is invalid." }, { status: 400 });
   }
 
-  const result = await sendWhatsAppTextMessage({
-    admin,
-    accountId,
-    candidateId: candidate.id,
-    applicationId: parsed.data.application_id ?? null,
-    recipientDigits,
-    message: parsed.data.message,
-    stage: "recruiter_reply",
-    metadata: {
-      sent_by_user_id: user.id,
-    },
-  });
+  const contentType = req.headers.get("content-type") || "";
+  if (contentType.includes("multipart/form-data")) {
+    const fd = await req.formData().catch(() => null);
+    const file = fd?.get("file");
+    if (!(file instanceof File)) {
+      return NextResponse.json({ error: "Attachment file is required." }, { status: 400 });
+    }
+    const caption =
+      typeof fd?.get("caption") === "string" ? String(fd.get("caption")).trim() : undefined;
+    const applicationId =
+      typeof fd?.get("application_id") === "string" ? String(fd.get("application_id")) : null;
+    const mime = file.type || "application/octet-stream";
+    const mediaType: "image" | "video" | "audio" | "document" = mime.startsWith("image/")
+      ? "image"
+      : mime.startsWith("video/")
+        ? "video"
+        : mime.startsWith("audio/")
+          ? "audio"
+          : "document";
+
+    try {
+      const mediaId = await uploadWhatsAppMedia({
+        accountId,
+        fileBuffer: await file.arrayBuffer(),
+        fileName: file.name || "attachment",
+        mimeType: mime,
+      });
+      const result = await sendWhatsAppMediaMessage({
+        admin,
+        accountId,
+        candidateId: candidate.id,
+        applicationId,
+        recipientDigits,
+        mediaType,
+        mediaId,
+        caption,
+        filename: file.name,
+      });
+      if (!result.ok) {
+        return NextResponse.json(
+          { error: result.error, window: result.window },
+          { status: result.status },
+        );
+      }
+      return NextResponse.json({
+        success: true,
+        wamid: result.wamid,
+        message: result.message,
+        window: result.window,
+      });
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "Failed to send WhatsApp attachment." },
+        { status: 502 },
+      );
+    }
+  }
+
+  const rawBody = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const normalizedBody = rawBody && !rawBody.type ? { ...rawBody, type: "text" } : rawBody;
+  const parsed = sendBodySchema.safeParse(normalizedBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+
+  if (parsed.data.type === "reaction") {
+    const ok = await sendWhatsAppReaction({
+      accountId,
+      recipientDigits,
+      targetWamid: parsed.data.target_wamid,
+      emoji: parsed.data.emoji,
+    });
+    return NextResponse.json({ success: ok }, { status: ok ? 200 : 502 });
+  }
+
+  const result =
+    parsed.data.type === "template"
+      ? await sendWhatsAppTemplateMessage({
+          admin,
+          accountId,
+          candidateId: candidate.id,
+          applicationId: parsed.data.application_id ?? null,
+          recipientDigits,
+          templateName: parsed.data.template_name,
+          languageCode: parsed.data.language_code,
+          bodyParams: parsed.data.body_params,
+        })
+      : parsed.data.type === "interactive"
+        ? await sendWhatsAppInteractiveMessage({
+            admin,
+            accountId,
+            candidateId: candidate.id,
+            applicationId: parsed.data.application_id ?? null,
+            recipientDigits,
+            interactive: parsed.data.interactive,
+            fallbackText: parsed.data.fallback_text,
+          })
+        : await sendWhatsAppTextMessage({
+            admin,
+            accountId,
+            candidateId: candidate.id,
+            applicationId: parsed.data.application_id ?? null,
+            recipientDigits,
+            message: parsed.data.message,
+            stage: "recruiter_reply",
+            metadata: {
+              sent_by_user_id: user.id,
+            },
+          });
 
   if (!result.ok) {
     return NextResponse.json(
