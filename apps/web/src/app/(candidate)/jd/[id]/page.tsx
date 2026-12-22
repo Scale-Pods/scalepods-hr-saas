@@ -83,6 +83,26 @@ export default async function CandidateJobDescriptionPage({
     }
   }
 
+  // Fallback 2: match /interview/[id] behavior when token is 64-char hex and an active session exists
+  if (!isBookingValid && !isSessionValid && /^[0-9a-f]{64}$/i.test(token)) {
+    const { data: activeSess } = await admin
+      .from("interview_sessions")
+      .select("id, round_instance_id, expires_at")
+      .or(`id.eq.${id},round_instance_id.eq.${id}`)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (
+      activeSess?.id &&
+      (!activeSess.expires_at || new Date(activeSess.expires_at).getTime() > Date.now())
+    ) {
+      isSessionValid = true;
+      resolvedSessionId = activeSess.id;
+      roundInstanceId = activeSess.round_instance_id ?? roundInstanceId;
+    }
+  }
+
   if (!isBookingValid && !isSessionValid) {
     return (
       <div className="rounded-2xl border border-border bg-card p-6 text-center shadow-sm">
