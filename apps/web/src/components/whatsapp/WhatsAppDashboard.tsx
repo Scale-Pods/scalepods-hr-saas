@@ -33,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
 import {
   WHATSAPP_BUSINESS_VERTICALS,
@@ -955,9 +956,52 @@ export function WhatsAppDashboard({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="UTILITY">UTILITY</SelectItem>
-                              <SelectItem value="MARKETING">MARKETING</SelectItem>
-                              <SelectItem value="AUTHENTICATION">AUTHENTICATION (OTP)</SelectItem>
+                              <TooltipProvider delayDuration={120}>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <SelectItem value="UTILITY">UTILITY</SelectItem>
+                                  </TooltipTrigger>
+                                  <TooltipContent
+                                    side="right"
+                                    sideOffset={8}
+                                    className="z-[70] max-w-xs leading-relaxed"
+                                  >
+                                    Transactional updates tied to an active application, such as
+                                    interview invites, slot reminders, or status changes. Lower Meta
+                                    per-message rate than Marketing.
+                                  </TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <SelectItem value="MARKETING">MARKETING</SelectItem>
+                                  </TooltipTrigger>
+                                  <TooltipContent
+                                    side="right"
+                                    sideOffset={8}
+                                    className="z-[70] max-w-xs leading-relaxed"
+                                  >
+                                    Promotional outreach, talent-pool re-engagement, or new-role
+                                    announcements not tied to an active stage. Use when inviting
+                                    past applicants to new jobs.
+                                  </TooltipContent>
+                                </Tooltip>
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <SelectItem value="AUTHENTICATION">
+                                      AUTHENTICATION (OTP)
+                                    </SelectItem>
+                                  </TooltipTrigger>
+                                  <TooltipContent
+                                    side="right"
+                                    sideOffset={8}
+                                    className="z-[70] max-w-xs leading-relaxed"
+                                  >
+                                    One-time passcodes and verification codes using Meta&apos;s
+                                    fixed security copy and a Copy Code button. Use for candidate
+                                    login or phone verification.
+                                  </TooltipContent>
+                                </Tooltip>
+                              </TooltipProvider>
                             </SelectContent>
                           </Select>
                         </div>
@@ -1069,11 +1113,78 @@ export function WhatsAppDashboard({
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  <SelectItem value="NONE">None</SelectItem>
-                                  <SelectItem value="TEXT">Text</SelectItem>
-                                  <SelectItem value="IMAGE">Image</SelectItem>
-                                  <SelectItem value="VIDEO">Video</SelectItem>
-                                  <SelectItem value="DOCUMENT">Document (PDF)</SelectItem>
+                                  <TooltipProvider delayDuration={120}>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <SelectItem value="NONE">None</SelectItem>
+                                      </TooltipTrigger>
+                                      <TooltipContent
+                                        side="right"
+                                        sideOffset={8}
+                                        className="z-[70] max-w-xs leading-relaxed"
+                                      >
+                                        Standard text-only message with no top banner or media
+                                        attachment. Best for fast, lightweight reminders and
+                                        updates.
+                                      </TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <SelectItem value="TEXT">Text</SelectItem>
+                                      </TooltipTrigger>
+                                      <TooltipContent
+                                        side="right"
+                                        sideOffset={8}
+                                        className="z-[70] max-w-xs leading-relaxed"
+                                      >
+                                        Bold title line (up to 60 characters) displayed above the
+                                        message body. Use to highlight the company name or round
+                                        title.
+                                      </TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <SelectItem value="IMAGE">Image</SelectItem>
+                                      </TooltipTrigger>
+                                      <TooltipContent
+                                        side="right"
+                                        sideOffset={8}
+                                        className="z-[70] max-w-xs leading-relaxed"
+                                      >
+                                        Displays a PNG or JPEG banner above the message (requires a
+                                        sample upload for Meta review). Use for branded welcome
+                                        cards or event invites.
+                                      </TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <SelectItem value="VIDEO">Video</SelectItem>
+                                      </TooltipTrigger>
+                                      <TooltipContent
+                                        side="right"
+                                        sideOffset={8}
+                                        className="z-[70] max-w-xs leading-relaxed"
+                                      >
+                                        Plays an MP4 video clip at the top of the message (requires
+                                        a sample upload for Meta review). Use for short recruiter
+                                        intros or AI interview guides.
+                                      </TooltipContent>
+                                    </Tooltip>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <SelectItem value="DOCUMENT">Document (PDF)</SelectItem>
+                                      </TooltipTrigger>
+                                      <TooltipContent
+                                        side="right"
+                                        sideOffset={8}
+                                        className="z-[70] max-w-xs leading-relaxed"
+                                      >
+                                        Attaches a downloadable PDF above the message (requires a
+                                        sample upload for Meta review). Use for Job Descriptions,
+                                        assignment briefs, or guides.
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  </TooltipProvider>
                                 </SelectContent>
                               </Select>
                             </div>
