@@ -617,7 +617,9 @@ export async function fetchCandidateProfile(
           ? `Human interview evaluation completed with an overall score of ${matchingFeedback.overall_score}/100.\nBreakdown: ${breakdown}`
           : `Human interview evaluation completed with an overall score of ${matchingFeedback.overall_score}/100.`;
     } else if (rRow.round_type === "human_interview") {
-      if (rRow.status === "scheduled" || rRow.scheduled_at) {
+      if (rRow.status === "no_show") {
+        roundRationale = "Candidate marked as no-show for the scheduled human interview.";
+      } else if (rRow.status === "scheduled" || rRow.scheduled_at) {
         const dateStr = rRow.scheduled_at
           ? new Date(rRow.scheduled_at).toLocaleString("en-US", {
               month: "short",
