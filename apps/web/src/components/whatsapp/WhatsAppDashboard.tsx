@@ -34,8 +34,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  flowStatusBadgeClass,
+  WhatsAppFlowDetailModal,
+} from "@/components/whatsapp/WhatsAppFlowDetailModal";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
 import type { CoexistenceState } from "@/lib/whatsapp-coexistence";
+import type { WhatsAppFlowSummary } from "@/lib/whatsapp-flows";
 import {
   WHATSAPP_BUSINESS_VERTICALS,
   type WhatsAppBusinessProfile,
@@ -77,13 +82,6 @@ interface AnalyticsPayload {
     failed: number;
   };
   recent_messages: AnalyticsMessageRow[];
-}
-
-interface WabaFlowItem {
-  id: string;
-  name: string;
-  status: string;
-  categories?: string[];
 }
 
 function isoDateDaysAgo(days: number): string {
@@ -162,9 +160,10 @@ export function WhatsAppDashboard({
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Flows state
-  const [flows, setFlows] = useState<WabaFlowItem[]>([]);
+  const [flows, setFlows] = useState<WhatsAppFlowSummary[]>([]);
   const [loadingFlows, setLoadingFlows] = useState(false);
   const [creatingFlow, setCreatingFlow] = useState<string | null>(null);
+  const [selectedFlow, setSelectedFlow] = useState<WhatsAppFlowSummary | null>(null);
 
   // Coexistence state
   const [coexistence, setCoexistence] = useState<CoexistenceState | null>(null);
@@ -530,7 +529,11 @@ export function WhatsAppDashboard({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to create Flow.");
-      toast.success(`Created WhatsApp Flow (${data.flow?.id || "ok"})!`);
+      if (data.flow?.publish_error) {
+        toast.warning(`Created Flow (${data.flow.id}) as DRAFT: ${data.flow.publish_error}`);
+      } else {
+        toast.success(`Created WhatsApp Flow (${data.flow?.id || "ok"})!`);
+      }
       void loadFlows();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create Flow.");
@@ -1774,23 +1777,45 @@ export function WhatsAppDashboard({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {flows.map((f) => (
-                <div
+                <button
                   key={f.id}
-                  className="rounded-lg border border-border/60 bg-background/50 p-3 flex items-center justify-between gap-2"
+                  type="button"
+                  onClick={() => setSelectedFlow(f)}
+                  className="text-left rounded-lg border border-border/60 bg-background/50 p-3 flex items-center justify-between gap-2 hover:border-indigo-500/50 hover:bg-background/80 transition-colors cursor-pointer"
                 >
-                  <div>
-                    <div className="text-xs font-medium text-foreground">{f.name}</div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-foreground truncate">{f.name}</div>
                     <div className="text-[11px] font-mono text-muted-foreground">ID: {f.id}</div>
+                    {f.validation_errors && f.validation_errors.length > 0 && (
+                      <div className="text-[10px] text-amber-400 mt-0.5">
+                        {f.validation_errors.length} validation error(s) — click to inspect
+                      </div>
+                    )}
                   </div>
-                  <Badge variant="outline" className="text-[10px]">
-                    {f.status}
-                  </Badge>
-                </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Badge
+                      variant="outline"
+                      className={`text-[10px] ${flowStatusBadgeClass(f.status)}`}
+                    >
+                      {f.status}
+                    </Badge>
+                  </div>
+                </button>
               ))}
             </div>
           )}
         </div>
       )}
+
+      <WhatsAppFlowDetailModal
+        flow={selectedFlow}
+        open={selectedFlow !== null}
+        onOpenChange={(open) => {
+          if (!open) setSelectedFlow(null);
+        }}
+        authHeaders={authHeaders}
+        onUpdated={() => void loadFlows()}
+      />
     </div>
   );
 }

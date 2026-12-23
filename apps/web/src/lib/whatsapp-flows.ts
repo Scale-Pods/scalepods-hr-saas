@@ -1,11 +1,46 @@
 import crypto from "node:crypto";
 
+export interface WhatsAppFlowPreview {
+  preview_url: string;
+  expires_at?: string;
+}
+
+export interface WhatsAppFlowValidationError {
+  error?: string;
+  error_type?: string;
+  message?: string;
+  line_start?: number;
+  line_end?: number;
+  column_start?: number;
+  column_end?: number;
+  pointers?: Array<{ path?: string }>;
+}
+
+export interface WhatsAppFlowHealthStatus {
+  can_send_message?: string;
+  entities?: Array<{
+    entity_type?: string;
+    id?: string;
+    can_send_message?: string;
+    errors?: Array<{
+      error_code?: number;
+      error_description?: string;
+      possible_solution?: string;
+    }>;
+  }>;
+}
+
 export interface WhatsAppFlowSummary {
   id: string;
   name: string;
   status: string;
   categories?: string[];
-  validation_errors?: unknown[];
+  validation_errors?: WhatsAppFlowValidationError[];
+  json_version?: string;
+  data_api_version?: string;
+  endpoint_uri?: string;
+  preview?: WhatsAppFlowPreview;
+  health_status?: WhatsAppFlowHealthStatus;
 }
 
 export function buildCandidateScreeningFlowJson() {
@@ -117,6 +152,19 @@ export function buildInterviewSlotPickerFlowJson() {
   };
 }
 
+const FLOW_DETAIL_FIELDS = [
+  "id",
+  "name",
+  "status",
+  "categories",
+  "validation_errors",
+  "json_version",
+  "data_api_version",
+  "endpoint_uri",
+  "preview.invalidate(false)",
+  "health_status",
+].join(",");
+
 export async function listWabaFlows({
   wabaId,
   accessToken,
@@ -127,7 +175,7 @@ export async function listWabaFlows({
   graphVersion?: string;
 }): Promise<WhatsAppFlowSummary[]> {
   const res = await fetch(
-    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/flows?fields=id,name,status,categories,validation_errors`,
+    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/flows?fields=${encodeURIComponent(FLOW_DETAIL_FIELDS)}`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
   );
   const json = (await res.json().catch(() => ({}))) as {
@@ -138,6 +186,230 @@ export async function listWabaFlows({
     throw new Error(json.error?.message || `Failed to list WhatsApp Flows (${res.status})`);
   }
   return Array.isArray(json.data) ? json.data : [];
+}
+
+export async function getWabaFlowDetails({
+  flowId,
+  accessToken,
+  invalidatePreview = false,
+  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+}: {
+  flowId: string;
+  accessToken: string;
+  invalidatePreview?: boolean;
+  graphVersion?: string;
+}): Promise<{ flow: WhatsAppFlowSummary; flowJson: Record<string, unknown> | null }> {
+  const fields = [
+    "id",
+    "name",
+    "status",
+    "categories",
+    "validation_errors",
+    "json_version",
+    "data_api_version",
+    "endpoint_uri",
+    `preview.invalidate(${invalidatePreview ? "true" : "false"})`,
+    "health_status",
+  ].join(",");
+
+  const [detailRes, assetsRes] = await Promise.all([
+    fetch(
+      `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(flowId)}?fields=${encodeURIComponent(fields)}`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    ),
+    fetch(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(flowId)}/assets`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }),
+  ]);
+
+  const detailJson = (await detailRes.json().catch(() => ({}))) as WhatsAppFlowSummary & {
+    error?: { message?: string };
+  };
+  if (!detailRes.ok || !detailJson.id) {
+    throw new Error(
+      detailJson.error?.message || `Failed to fetch WhatsApp Flow (${detailRes.status})`,
+    );
+  }
+
+  let flowJson: Record<string, unknown> | null = null;
+  if (assetsRes.ok) {
+    const assetsPayload = (await assetsRes.json().catch(() => ({}))) as {
+      data?: Array<{ name?: string; asset_type?: string; download_url?: string }>;
+    };
+    const flowAsset = assetsPayload.data?.find(
+      (a) => a.asset_type === "FLOW_JSON" || a.name === "flow.json",
+    );
+    if (flowAsset?.download_url) {
+      const dlRes = await fetch(flowAsset.download_url).catch(() => null);
+      if (dlRes?.ok) {
+        flowJson = (await dlRes.json().catch(() => null)) as Record<string, unknown> | null;
+      }
+    }
+  }
+
+  return { flow: detailJson, flowJson };
+}
+
+export async function updateWabaFlow({
+  flowId,
+  accessToken,
+  name,
+  categories,
+  endpointUri,
+  flowJson,
+  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+}: {
+  flowId: string;
+  accessToken: string;
+  name?: string;
+  categories?: string[];
+  endpointUri?: string;
+  flowJson?: Record<string, unknown>;
+  graphVersion?: string;
+}): Promise<{ success: boolean; validation_errors?: WhatsAppFlowValidationError[] }> {
+  const metadataPatch: Record<string, unknown> = {};
+  if (typeof name === "string" && name.trim()) metadataPatch.name = name.trim();
+  if (Array.isArray(categories) && categories.length > 0) metadataPatch.categories = categories;
+  if (typeof endpointUri === "string") metadataPatch.endpoint_uri = endpointUri.trim();
+
+  if (Object.keys(metadataPatch).length > 0) {
+    const metaRes = await fetch(
+      `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(flowId)}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(metadataPatch),
+      },
+    );
+    const metaJson = (await metaRes.json().catch(() => ({}))) as {
+      success?: boolean;
+      error?: { message?: string };
+    };
+    if (!metaRes.ok) {
+      throw new Error(metaJson.error?.message || `Failed to update Flow (${metaRes.status})`);
+    }
+  }
+
+  let validationErrors: WhatsAppFlowValidationError[] | undefined;
+  if (flowJson) {
+    const fd = new FormData();
+    fd.append("name", "flow.json");
+    fd.append("asset_type", "FLOW_JSON");
+    fd.append(
+      "file",
+      new Blob([JSON.stringify(flowJson)], { type: "application/json" }),
+      "flow.json",
+    );
+    const assetRes = await fetch(
+      `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(flowId)}/assets`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: fd,
+      },
+    );
+    const assetJson = (await assetRes.json().catch(() => ({}))) as {
+      validation_errors?: WhatsAppFlowValidationError[];
+      error?: { message?: string };
+    };
+    if (!assetRes.ok) {
+      throw new Error(
+        assetJson.error?.message || `Failed to upload Flow JSON (${assetRes.status})`,
+      );
+    }
+    validationErrors = assetJson.validation_errors;
+  }
+
+  return { success: true, validation_errors: validationErrors };
+}
+
+export async function publishWabaFlow({
+  flowId,
+  accessToken,
+  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+}: {
+  flowId: string;
+  accessToken: string;
+  graphVersion?: string;
+}): Promise<{ success: boolean }> {
+  const res = await fetch(
+    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(flowId)}/publish`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  );
+  const json = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    error?: { message?: string; error_user_msg?: string };
+  };
+  if (!res.ok) {
+    throw new Error(
+      json.error?.error_user_msg || json.error?.message || `Failed to publish Flow (${res.status})`,
+    );
+  }
+  return { success: true };
+}
+
+export async function deprecateWabaFlow({
+  flowId,
+  accessToken,
+  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+}: {
+  flowId: string;
+  accessToken: string;
+  graphVersion?: string;
+}): Promise<{ success: boolean }> {
+  const res = await fetch(
+    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(flowId)}/deprecate`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  );
+  const json = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    error?: { message?: string; error_user_msg?: string };
+  };
+  if (!res.ok) {
+    throw new Error(
+      json.error?.error_user_msg ||
+        json.error?.message ||
+        `Failed to deprecate Flow (${res.status})`,
+    );
+  }
+  return { success: true };
+}
+
+export async function deleteWabaFlow({
+  flowId,
+  accessToken,
+  graphVersion = process.env.META_GRAPH_VERSION || "v25.0",
+}: {
+  flowId: string;
+  accessToken: string;
+  graphVersion?: string;
+}): Promise<{ success: boolean }> {
+  const res = await fetch(
+    `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(flowId)}`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  );
+  const json = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    error?: { message?: string; error_user_msg?: string };
+  };
+  if (!res.ok) {
+    throw new Error(
+      json.error?.error_user_msg || json.error?.message || `Failed to delete Flow (${res.status})`,
+    );
+  }
+  return { success: true };
 }
 
 export async function createAndPublishWabaFlow({
@@ -158,7 +430,12 @@ export async function createAndPublishWabaFlow({
   publish?: boolean;
   endpointUri?: string;
   graphVersion?: string;
-}): Promise<{ id: string; status: string; validation_errors?: unknown[] }> {
+}): Promise<{
+  id: string;
+  status: string;
+  validation_errors?: unknown[];
+  publish_error?: string;
+}> {
   const createRes = await fetch(
     `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(wabaId)}/flows`,
     {
@@ -219,6 +496,15 @@ export async function createAndPublishWabaFlow({
     if (pubRes.ok) {
       return { id: flowId, status: "PUBLISHED", validation_errors: assetJson.validation_errors };
     }
+    const pubJson = (await pubRes.json().catch(() => ({}))) as {
+      error?: { message?: string; error_user_msg?: string };
+    };
+    return {
+      id: flowId,
+      status: "DRAFT",
+      validation_errors: assetJson.validation_errors,
+      publish_error: pubJson.error?.error_user_msg || pubJson.error?.message,
+    };
   }
 
   return { id: flowId, status: "DRAFT", validation_errors: assetJson.validation_errors };
