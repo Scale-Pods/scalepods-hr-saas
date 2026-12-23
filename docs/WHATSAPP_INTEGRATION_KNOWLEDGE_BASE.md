@@ -17,7 +17,8 @@
 | Endpoint | Methods | Purpose |
 | :--- | :--- | :--- |
 | `/api/integrations/whatsapp/config` | `GET` | Returns `app_id`, `config_id`, `graph_version`, `is_configured` |
-| `/api/integrations/whatsapp/embedded-signup` | `POST` | Exchanges OAuth code, subscribes webhooks, registers phone, provisions default templates |
+| `/api/integrations/whatsapp/embedded-signup` | `POST` | Exchanges OAuth code, subscribes webhooks, registers phone (or triggers Coexistence sync), provisions default templates |
+| `/api/integrations/whatsapp/coexistence/sync` | `GET`, `POST` | Reads Coexistence sync status and triggers `smb_app_state_sync` (contacts) or `history` (chats) sync |
 | `/api/integrations/whatsapp` | `DELETE` | Disconnects tenant WABA (reverts to platform fallback) |
 | `/api/integrations/whatsapp/templates` | `GET`, `POST`, `PATCH`, `DELETE` | Syncs, creates, edits, and deletes Meta message templates |
 | `/api/integrations/whatsapp/templates/upload` | `POST` | Uploads sample `IMAGE`/`VIDEO`/`DOCUMENT` via Meta Resumable Upload API (`header_handle`) |
@@ -27,5 +28,5 @@
 | `/api/integrations/whatsapp/payment` | `GET`, `POST` | Checks WABA billing/payment status and Meta Billing Hub deep link |
 | `/api/candidates/[id]/whatsapp/send` | `GET`, `POST` | Loads thread + approved templates, marks inbound as read, sends `text`, `media` (`multipart/form-data`), `interactive`, `template`, or `reaction` |
 | `/api/candidates/[id]/whatsapp/call` | `POST` | Requests call permission and initiates/controls WebRTC calls |
-| `/api/webhooks/whatsapp` | `GET`, `POST` | Verifies webhook and processes statuses, inbound messages, template updates, quality/name/account updates, and call events |
+| `/api/webhooks/whatsapp` | `GET`, `POST` | Verifies webhook and processes statuses, inbound messages, template updates, quality/name/account updates, call events, and Coexistence (`smb_message_echoes`, `smb_app_state_sync`, `history`) |
 | `/api/webhooks/whatsapp/flow-endpoint` | `POST` | RSA-OAEP + AES-128-GCM encrypted Flow Data Exchange endpoint (`WHATSAPP_FLOW_PRIVATE_KEY`) |

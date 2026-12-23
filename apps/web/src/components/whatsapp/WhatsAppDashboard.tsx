@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
+import type { CoexistenceState } from "@/lib/whatsapp-coexistence";
 import {
   WHATSAPP_BUSINESS_VERTICALS,
   type WhatsAppBusinessProfile,
@@ -165,6 +166,10 @@ export function WhatsAppDashboard({
   const [loadingFlows, setLoadingFlows] = useState(false);
   const [creatingFlow, setCreatingFlow] = useState<string | null>(null);
 
+  // Coexistence state
+  const [coexistence, setCoexistence] = useState<CoexistenceState | null>(null);
+  const [syncingCoexistence, setSyncingCoexistence] = useState(false);
+
   const authHeaders = useMemo(() => {
     const h: Record<string, string> = {};
     if (accessToken) h.Authorization = `Bearer ${accessToken}`;
@@ -229,6 +234,39 @@ export function WhatsAppDashboard({
     }
   }, [authHeaders]);
 
+  const loadCoexistence = useCallback(async () => {
+    try {
+      const res = await fetch("/api/integrations/whatsapp/coexistence/sync", {
+        headers: authHeaders,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.coexistence) {
+        setCoexistence(data.coexistence);
+      }
+    } catch {}
+  }, [authHeaders]);
+
+  const handleTriggerCoexistenceSync = async (
+    syncType: "smb_app_state_sync" | "history" | "both",
+  ) => {
+    setSyncingCoexistence(true);
+    try {
+      const res = await fetch("/api/integrations/whatsapp/coexistence/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders },
+        body: JSON.stringify({ sync_type: syncType }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to start Coexistence sync.");
+      if (data.coexistence) setCoexistence(data.coexistence);
+      toast.success("Requested contacts & chat history sync from WhatsApp Business App!");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Coexistence sync failed.");
+    } finally {
+      setSyncingCoexistence(false);
+    }
+  };
+
   useEffect(() => {
     void loadStatus();
   }, [loadStatus]);
@@ -242,11 +280,20 @@ export function WhatsAppDashboard({
   useEffect(() => {
     if (activeTab === "profile" && integrations?.whatsapp.connected && !health) {
       void loadProfile();
+      void loadCoexistence();
     }
     if (activeTab === "flows" && integrations?.whatsapp.connected && flows.length === 0) {
       void loadFlows();
     }
-  }, [activeTab, flows.length, health, integrations?.whatsapp.connected, loadFlows, loadProfile]);
+  }, [
+    activeTab,
+    flows.length,
+    health,
+    integrations?.whatsapp.connected,
+    loadCoexistence,
+    loadFlows,
+    loadProfile,
+  ]);
 
   const handleSyncTemplates = async (method: "GET" | "POST") => {
     if (method === "POST") setSyncingTemplates(true);
@@ -742,6 +789,11 @@ export function WhatsAppDashboard({
                             <Badge className="bg-indigo-500/15 text-indigo-400 border-indigo-500/30 gap-1 text-[10px]">
                               <ArrowDownLeft className="h-3 w-3" />
                               Candidate Reply
+                            </Badge>
+                          ) : msg.stage === "mobile_app_echo" ? (
+                            <Badge className="bg-emerald-500/15 text-emerald-400 border-emerald-500/30 gap-1 text-[10px]">
+                              <ArrowUpRight className="h-3 w-3" />
+                              Mobile App Echo
                             </Badge>
                           ) : (
                             <Badge variant="outline" className="gap-1 text-[10px]">
@@ -1448,145 +1500,214 @@ export function WhatsAppDashboard({
 
       {/* TAB 3: NUMBER HEALTH & PROFILE */}
       {activeTab === "profile" && (
-        <div className="rounded-xl border border-border/60 bg-card p-4 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-500" />
-              <h2 className="text-sm font-semibold text-foreground">
-                Number Health &amp; Business Profile
-              </h2>
-              {health?.quality_rating && (
-                <Badge
-                  variant="outline"
-                  className={
-                    health.quality_rating === "GREEN"
-                      ? "border-emerald-500/30 text-emerald-500 text-[11px]"
-                      : "border-amber-500/30 text-amber-500 text-[11px]"
-                  }
-                >
-                  Quality: {health.quality_rating}
-                </Badge>
-              )}
-              {health?.messaging_limit_tier && (
-                <Badge variant="outline" className="text-[11px]">
-                  Tier: {health.messaging_limit_tier}
-                </Badge>
+        <div className="space-y-4">
+          {/* Coexistence (WhatsApp Business App + Cloud API) */}
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-foreground">
+                  WhatsApp Business App Coexistence
+                </h2>
+                {coexistence?.enabled ? (
+                  <Badge className="bg-emerald-500/15 text-emerald-500 border-emerald-500/30 text-[11px]">
+                    Enabled ({coexistence.sync_status})
+                  </Badge>
+                ) : (
+                  <Badge variant="outline" className="text-[11px] text-muted-foreground">
+                    Not Linked via Mobile App
+                  </Badge>
+                )}
+              </div>
+              {integrations?.whatsapp.connected && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    disabled={syncingCoexistence}
+                    onClick={() => void handleTriggerCoexistenceSync("smb_app_state_sync")}
+                  >
+                    Sync Contacts
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs"
+                    disabled={syncingCoexistence}
+                    onClick={() => void handleTriggerCoexistenceSync("history")}
+                  >
+                    Sync Chat History
+                  </Button>
+                </div>
               )}
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs gap-1"
-              onClick={() => void loadProfile()}
-              disabled={loadingProfile}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingProfile ? "animate-spin" : ""}`} />
-              <span>Refresh from Meta</span>
-            </Button>
+            <p className="text-xs text-muted-foreground">
+              When connected via <strong>Connect Mobile App (Coexistence)</strong> in Settings,
+              messages sent from your WhatsApp Business mobile app mirror into ScalePods
+              automatically, and contacts/chat history sync via Meta webhooks.
+            </p>
+            {coexistence?.enabled && (
+              <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                <span>
+                  Contacts synced:{" "}
+                  <strong className="text-foreground">{coexistence.contacts_synced}</strong>
+                </span>
+                <span>
+                  History messages imported:{" "}
+                  <strong className="text-foreground">{coexistence.history_synced}</strong>
+                </span>
+                {typeof coexistence.history_progress === "number" && (
+                  <span>
+                    Progress:{" "}
+                    <strong className="text-foreground">{coexistence.history_progress}%</strong>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
-          {alerts.length > 0 && (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-400 flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              <span>
-                Latest Meta Alert: <strong>{alerts[0].field}</strong> ({alerts[0].event})
-              </span>
-            </div>
-          )}
-
-          <form onSubmit={handleSaveProfile} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="dash-prof-about"
-                className="block text-[11px] text-muted-foreground mb-1"
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-500" />
+                <h2 className="text-sm font-semibold text-foreground">
+                  Number Health &amp; Business Profile
+                </h2>
+                {health?.quality_rating && (
+                  <Badge
+                    variant="outline"
+                    className={
+                      health.quality_rating === "GREEN"
+                        ? "border-emerald-500/30 text-emerald-500 text-[11px]"
+                        : "border-amber-500/30 text-amber-500 text-[11px]"
+                    }
+                  >
+                    Quality: {health.quality_rating}
+                  </Badge>
+                )}
+                {health?.messaging_limit_tier && (
+                  <Badge variant="outline" className="text-[11px]">
+                    Tier: {health.messaging_limit_tier}
+                  </Badge>
+                )}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 text-xs gap-1"
+                onClick={() => void loadProfile()}
+                disabled={loadingProfile}
               >
-                About (max 139 chars)
-              </label>
-              <input
-                id="dash-prof-about"
-                type="text"
-                maxLength={139}
-                value={profile.about || ""}
-                onChange={(e) => setProfile((p) => ({ ...p, about: e.target.value }))}
-                className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="dash-prof-email"
-                className="block text-[11px] text-muted-foreground mb-1"
-              >
-                Contact Email
-              </label>
-              <input
-                id="dash-prof-email"
-                type="email"
-                value={profile.email || ""}
-                onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))}
-                className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label
-                htmlFor="dash-prof-desc"
-                className="block text-[11px] text-muted-foreground mb-1"
-              >
-                Business Description
-              </label>
-              <textarea
-                id="dash-prof-desc"
-                rows={3}
-                maxLength={512}
-                value={profile.description || ""}
-                onChange={(e) => setProfile((p) => ({ ...p, description: e.target.value }))}
-                className="w-full rounded-md border border-border bg-background p-2.5 text-xs"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="dash-prof-web"
-                className="block text-[11px] text-muted-foreground mb-1"
-              >
-                Website URL
-              </label>
-              <input
-                id="dash-prof-web"
-                type="url"
-                value={profile.websites?.[0] || ""}
-                onChange={(e) =>
-                  setProfile((p) => ({ ...p, websites: e.target.value ? [e.target.value] : [] }))
-                }
-                className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs"
-              />
-            </div>
-            <div>
-              <span className="block text-[11px] text-muted-foreground mb-1">
-                Industry Vertical
-              </span>
-              <Select
-                value={profile.vertical || "PROF_SERVICES"}
-                onValueChange={(v) => setProfile((p) => ({ ...p, vertical: v }))}
-              >
-                <SelectTrigger size="sm" className="rounded-lg text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {WHATSAPP_BUSINESS_VERTICALS.map((v) => (
-                    <SelectItem key={v} value={v}>
-                      {v}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="sm:col-span-2 flex justify-end">
-              <Button type="submit" size="sm" disabled={savingProfile}>
-                {savingProfile && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
-                Save Business Profile
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingProfile ? "animate-spin" : ""}`} />
+                <span>Refresh from Meta</span>
               </Button>
             </div>
-          </form>
+
+            {alerts.length > 0 && (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-400 flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>
+                  Latest Meta Alert: <strong>{alerts[0].field}</strong> ({alerts[0].event})
+                </span>
+              </div>
+            )}
+
+            <form onSubmit={handleSaveProfile} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="dash-prof-about"
+                  className="block text-[11px] text-muted-foreground mb-1"
+                >
+                  About (max 139 chars)
+                </label>
+                <input
+                  id="dash-prof-about"
+                  type="text"
+                  maxLength={139}
+                  value={profile.about || ""}
+                  onChange={(e) => setProfile((p) => ({ ...p, about: e.target.value }))}
+                  className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="dash-prof-email"
+                  className="block text-[11px] text-muted-foreground mb-1"
+                >
+                  Contact Email
+                </label>
+                <input
+                  id="dash-prof-email"
+                  type="email"
+                  value={profile.email || ""}
+                  onChange={(e) => setProfile((p) => ({ ...p, email: e.target.value }))}
+                  className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="dash-prof-desc"
+                  className="block text-[11px] text-muted-foreground mb-1"
+                >
+                  Business Description
+                </label>
+                <textarea
+                  id="dash-prof-desc"
+                  rows={3}
+                  maxLength={512}
+                  value={profile.description || ""}
+                  onChange={(e) => setProfile((p) => ({ ...p, description: e.target.value }))}
+                  className="w-full rounded-md border border-border bg-background p-2.5 text-xs"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="dash-prof-web"
+                  className="block text-[11px] text-muted-foreground mb-1"
+                >
+                  Website URL
+                </label>
+                <input
+                  id="dash-prof-web"
+                  type="url"
+                  value={profile.websites?.[0] || ""}
+                  onChange={(e) =>
+                    setProfile((p) => ({ ...p, websites: e.target.value ? [e.target.value] : [] }))
+                  }
+                  className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs"
+                />
+              </div>
+              <div>
+                <span className="block text-[11px] text-muted-foreground mb-1">
+                  Industry Vertical
+                </span>
+                <Select
+                  value={profile.vertical || "PROF_SERVICES"}
+                  onValueChange={(v) => setProfile((p) => ({ ...p, vertical: v }))}
+                >
+                  <SelectTrigger size="sm" className="rounded-lg text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {WHATSAPP_BUSINESS_VERTICALS.map((v) => (
+                      <SelectItem key={v} value={v}>
+                        {v}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="sm:col-span-2 flex justify-end">
+                <Button type="submit" size="sm" disabled={savingProfile}>
+                  {savingProfile && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}
+                  Save Business Profile
+                </Button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 

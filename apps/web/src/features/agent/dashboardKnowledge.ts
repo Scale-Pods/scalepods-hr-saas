@@ -184,7 +184,8 @@ export function getScalePodsDashboardAnswer(message: string): DashboardAgentResp
         "2. **View Replies & Filter by Date:** Click **Open Dashboard** on the WhatsApp card in Settings (opens `/whatsapp`). In **Overview & Replies**, filter by **Today / 7d / 30d / custom From–To dates** and **Candidate Replies Only**, then click **Reply Here** to chat inline or send an approved template if the 24-hour window is closed.\n" +
         "3. **Create or Edit Templates:** In the **Templates** tab on `/whatsapp`, click **+ New Template** (supports Text/Image/Video/PDF Headers, Body variables, Footers, Buttons, Authentication OTP, and Live Preview) or click **Edit** on any existing template.\n" +
         "4. **Health, Profile & Flows:** Check your Meta Quality Rating (`GREEN`/`YELLOW`/`RED`), edit your Business Profile, and publish prebuilt **WhatsApp Flows** (Screening & Slot Picker) from the other tabs.\n" +
-        "5. **AI Reply Agent:** Toggle **WhatsApp AI Reply Agent** in Settings and upload FAQ/JD knowledge documents for automated 24-hour window replies.",
+        "5. **Mobile App Coexistence:** Use **Connect Mobile App (Coexistence)** in Settings to keep using your WhatsApp Business mobile app alongside ScalePods — mobile replies mirror automatically (`smb_message_echoes`) and you can sync contacts & chat history from `/whatsapp`.\n" +
+        "6. **AI Reply Agent:** Toggle **WhatsApp AI Reply Agent** in Settings and upload FAQ/JD knowledge documents for automated 24-hour window replies.",
       suggestions: [
         "Where do I see WhatsApp replies?",
         "How do I edit a WhatsApp template?",

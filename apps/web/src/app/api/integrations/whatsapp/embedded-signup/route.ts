@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getEnv } from "@/env";
 import { requireIntegrationTier } from "@/lib/channel-integrations";
 import { supabaseServer } from "@/lib/supabase/server";
+import { type CoexistenceState, triggerSmbAppDataSync } from "@/lib/whatsapp-coexistence";
 import { fetchWabaPaymentStatus, type WabaPaymentStatus } from "@/lib/whatsapp-payment";
 import {
   provisionWhatsAppTemplates,
@@ -18,6 +19,7 @@ const signupPayloadSchema = z.object({
   waba_id: z.string().optional(),
   phone_number_id: z.string().optional(),
   business_id: z.string().optional(),
+  coexistence: z.boolean().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -66,6 +68,7 @@ export async function POST(req: NextRequest) {
     waba_id: clientWabaId,
     phone_number_id: clientPhoneId,
     business_id: clientBusinessId,
+    coexistence = false,
   } = parsed.data;
 
   const appId = process.env.META_APP_ID || process.env.NEXT_PUBLIC_META_APP_ID || "";
@@ -157,8 +160,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 4. Register phone number for WhatsApp Cloud API sending (no-op warning if already registered)
-  if (resolvedPhoneNumberId && accessToken) {
+  // 4. Register phone number for WhatsApp Cloud API sending (skipped for Coexistence SMB numbers)
+  if (resolvedPhoneNumberId && accessToken && !coexistence) {
     try {
       const regRes = await fetch(
         `https://graph.facebook.com/${graphVersion}/${resolvedPhoneNumberId}/register`,
@@ -182,6 +185,37 @@ export async function POST(req: NextRequest) {
       }
     } catch (err) {
       console.warn("[api/integrations/whatsapp/embedded-signup] Register phone warning:", err);
+    }
+  }
+
+  // 4b. For Coexistence (WhatsApp Business App + Cloud API), trigger initial contacts & history sync
+  let coexistenceState: CoexistenceState | undefined;
+  if (coexistence && resolvedPhoneNumberId && accessToken) {
+    const nowIso = new Date().toISOString();
+    coexistenceState = {
+      enabled: true,
+      sync_status: "syncing",
+      contacts_synced: 0,
+      history_synced: 0,
+      connected_at: nowIso,
+    };
+    try {
+      await Promise.allSettled([
+        triggerSmbAppDataSync({
+          phoneNumberId: resolvedPhoneNumberId,
+          accessToken,
+          syncType: "smb_app_state_sync",
+          graphVersion,
+        }),
+        triggerSmbAppDataSync({
+          phoneNumberId: resolvedPhoneNumberId,
+          accessToken,
+          syncType: "history",
+          graphVersion,
+        }),
+      ]);
+    } catch (err) {
+      console.warn("[api/integrations/whatsapp/embedded-signup] Coexistence sync warning:", err);
     }
   }
 
@@ -260,6 +294,7 @@ export async function POST(req: NextRequest) {
       ...(templatesMap ? { templates: templatesMap } : {}),
       ...(templatesSyncedAt ? { templates_synced_at: templatesSyncedAt } : {}),
       ...(paymentStatus ? { payment: paymentStatus } : {}),
+      ...(coexistenceState ? { coexistence: coexistenceState } : {}),
     },
     updated_at: new Date().toISOString(),
   };
@@ -282,5 +317,6 @@ export async function POST(req: NextRequest) {
     business_id: resolvedBusinessId || null,
     templates_summary: templatesSummary || null,
     payment: paymentStatus || null,
+    coexistence: coexistenceState || null,
   });
 }

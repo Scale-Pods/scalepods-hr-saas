@@ -2,6 +2,11 @@ import crypto from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { type NextRequest, NextResponse } from "next/server";
 import { getEnv } from "@/env";
+import {
+  processSmbAppStateSync,
+  processSmbHistorySync,
+  processSmbMessageEchoes,
+} from "@/lib/whatsapp-coexistence";
 import { processInboundWhatsAppMessage } from "@/lib/whatsapp-inbound";
 import { maybeAutoReplyWhatsApp } from "@/lib/whatsapp-reply-agent";
 import type {
@@ -447,6 +452,42 @@ export async function POST(req: NextRequest) {
               }),
             );
           }
+        }
+
+        // 4. Process WhatsApp Business App Coexistence Webhooks
+        const coexMeta =
+          val.metadata && typeof val.metadata === "object"
+            ? (val.metadata as Record<string, unknown>)
+            : {};
+        const coexPhoneId = coexMeta.phone_number_id ? String(coexMeta.phone_number_id) : undefined;
+        const coexWabaId = entry.id ? String(entry.id) : undefined;
+
+        if (change.field === "smb_message_echoes" && Array.isArray(val.message_echoes)) {
+          await processSmbMessageEchoes(supabaseAdmin, {
+            phoneNumberId: coexPhoneId,
+            wabaId: coexWabaId,
+            echoes: val.message_echoes as Array<Record<string, unknown>>,
+          });
+        }
+
+        if (change.field === "smb_app_state_sync" && Array.isArray(val.state_sync)) {
+          await processSmbAppStateSync(supabaseAdmin, {
+            phoneNumberId: coexPhoneId,
+            wabaId: coexWabaId,
+            events: val.state_sync as Array<Record<string, unknown>>,
+          });
+        }
+
+        if (change.field === "history" && Array.isArray(val.history)) {
+          const bizPhone = coexMeta.display_phone_number
+            ? String(coexMeta.display_phone_number).replace(/\D/g, "")
+            : undefined;
+          await processSmbHistorySync(supabaseAdmin, {
+            phoneNumberId: coexPhoneId,
+            wabaId: coexWabaId,
+            historyItems: val.history as Array<Record<string, unknown>>,
+            businessPhoneDigits: bizPhone,
+          });
         }
       }
     }

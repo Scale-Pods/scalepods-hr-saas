@@ -171,6 +171,7 @@ export function ChannelIntegrationsManager({
     waba_id?: string;
     phone_number_id?: string;
     business_id?: string;
+    coexistence?: boolean;
   }>({});
 
   const [integrations, setIntegrations] = useState<AccountChannelIntegrationsSummary>({
@@ -386,14 +387,14 @@ export function ChannelIntegrationsManager({
           await new Promise((resolve) => setTimeout(resolve, 400));
         }
 
-        const { waba_id, phone_number_id, business_id } = waSessionInfoRef.current;
+        const { waba_id, phone_number_id, business_id, coexistence } = waSessionInfoRef.current;
         const res = await fetch("/api/integrations/whatsapp/embedded-signup", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
           },
-          body: JSON.stringify({ code, waba_id, phone_number_id, business_id }),
+          body: JSON.stringify({ code, waba_id, phone_number_id, business_id, coexistence }),
         });
 
         if (res.ok) {
@@ -452,6 +453,9 @@ export function ChannelIntegrationsManager({
             waba_id: data.data?.waba_id || waSessionInfoRef.current.waba_id,
             phone_number_id: data.data?.phone_number_id || waSessionInfoRef.current.phone_number_id,
             business_id: data.data?.business_id || waSessionInfoRef.current.business_id,
+            coexistence:
+              data.event === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING" ||
+              waSessionInfoRef.current.coexistence,
           };
         } else if (data.data?.waba_id || data.data?.phone_number_id || data.data?.business_id) {
           waSessionInfoRef.current = {
@@ -525,7 +529,7 @@ export function ChannelIntegrationsManager({
   };
 
   // 3. Connect WhatsApp via Meta Embedded Signup v4 (Facebook JS SDK)
-  const handleConnectWhatsApp = () => {
+  const handleConnectWhatsApp = (coexistence = false) => {
     const appId = metaConfig?.app_id;
     const configId = metaConfig?.config_id;
 
@@ -542,7 +546,7 @@ export function ChannelIntegrationsManager({
     }
 
     setConnectingWhatsApp(true);
-    waSessionInfoRef.current = {};
+    waSessionInfoRef.current = { coexistence };
 
     window.FB.login(
       (response) => {
@@ -559,7 +563,9 @@ export function ChannelIntegrationsManager({
         override_default_response_type: true,
         extras: {
           version: "v4",
-          setup: {},
+          ...(coexistence
+            ? { featureType: "whatsapp_business_app_onboarding", sessionInfoVersion: "3" }
+            : { setup: {} }),
         },
       },
     );
@@ -1146,20 +1152,33 @@ export function ChannelIntegrationsManager({
                 </Link>
               </Button>
             ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8 gap-1.5 text-xs border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 shadow-xs"
-                onClick={handleConnectWhatsApp}
-                disabled={connectingWhatsApp}
-              >
-                {connectingWhatsApp ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <ExternalLink className="h-3.5 w-3.5" />
-                )}
-                <span>Connect WhatsApp Business</span>
-              </Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-xs border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 shadow-xs"
+                  onClick={() => handleConnectWhatsApp(false)}
+                  disabled={connectingWhatsApp}
+                >
+                  {connectingWhatsApp ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  )}
+                  <span>Connect WhatsApp Business</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 gap-1.5 text-xs"
+                  onClick={() => handleConnectWhatsApp(true)}
+                  disabled={connectingWhatsApp}
+                  title="Keep using your WhatsApp Business mobile app alongside ScalePods (syncs contacts & chat history)"
+                >
+                  <Phone className="h-3.5 w-3.5 text-emerald-500" />
+                  <span>Connect Mobile App (Coexistence)</span>
+                </Button>
+              </div>
             )}
           </div>
         </div>
