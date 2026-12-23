@@ -879,7 +879,6 @@ export default function CampaignDetailPage() {
         <RoundStepper
           numberOfRounds={campaign.number_of_rounds}
           types={roundTypes}
-          statuses={roundStatuses}
           interviewers={roundInterviewers}
         />
       </SectionCard>
