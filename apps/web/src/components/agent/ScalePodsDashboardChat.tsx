@@ -18,13 +18,14 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { VoiceRestartGuideButton } from "@/components/voice/guide/voice-guide";
 import { useAccount } from "@/features/account/hooks";
+import { useAssistantContext } from "@/features/agent/assistantContext";
 import type { DashboardAgentActionButton } from "@/features/agent/dashboardKnowledge";
 import { useSession } from "@/features/auth/hooks";
 import { cn } from "@/lib/utils";
@@ -56,6 +57,41 @@ const INITIAL_SUGGESTIONS = [
   "Contact Human Support",
 ];
 
+function getContextualSuggestions(pathname: string | null): string[] {
+  if (!pathname) return INITIAL_SUGGESTIONS;
+  if (pathname.startsWith("/whatsapp")) {
+    return [
+      "Why is my WhatsApp Flow still in DRAFT?",
+      "Why are my WhatsApp templates or messages failing?",
+      "How do I connect my WhatsApp Business number?",
+      "Contact Human Support",
+    ];
+  }
+  if (pathname.startsWith("/campaigns")) {
+    return [
+      "What am I missing in this campaign setup?",
+      "How do I configure DialNexa agent settings?",
+      "Why aren't candidates advancing to the next round?",
+      "Contact Human Support",
+    ];
+  }
+  if (pathname.startsWith("/billing")) {
+    return [
+      "What are the subscription limits for my plan?",
+      "Which plan unlocks WhatsApp & Voice AI?",
+      "Contact Human Support",
+    ];
+  }
+  if (pathname.startsWith("/settings")) {
+    return [
+      "How do I connect Google Calendar or WhatsApp?",
+      "How do I invite team members?",
+      "Contact Human Support",
+    ];
+  }
+  return INITIAL_SUGGESTIONS;
+}
+
 const INITIAL_MESSAGES: ChatMessage[] = [
   {
     id: "welcome-1",
@@ -72,6 +108,8 @@ const INITIAL_MESSAGES: ChatMessage[] = [
 
 export function ScalePodsDashboardChat() {
   const router = useRouter();
+  const pathname = usePathname();
+  const assistantContext = useAssistantContext();
   const [isOpen, setIsOpen] = useState(false);
   const [showPill, setShowPill] = useState(true);
   const [hasUnread, setHasUnread] = useState(true);
@@ -90,6 +128,15 @@ export function ScalePodsDashboardChat() {
 
   const { account } = useAccount();
   const { data: session } = useSession();
+
+  // Keep welcome suggestions aligned with the user's current route before chat starts
+  useEffect(() => {
+    const nextSuggestions = getContextualSuggestions(pathname);
+    setMessages((prev) => {
+      if (prev.length !== 1 || prev[0]?.id !== "welcome-1") return prev;
+      return [{ ...prev[0], suggestions: nextSuggestions }];
+    });
+  }, [pathname]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -275,6 +322,13 @@ export function ScalePodsDashboardChat() {
           user_email: account?.email || session?.user?.email,
           account_id: account?.id,
           tier: account?.tier || "free",
+          page_context: {
+            pathname,
+            search: typeof window !== "undefined" ? window.location.search : "",
+            page_key: assistantContext.pageKey,
+            page_data: assistantContext.pageData,
+            recent_errors: assistantContext.recentErrors,
+          },
         }),
       });
 
@@ -389,6 +443,13 @@ export function ScalePodsDashboardChat() {
           user_email: userEmail,
           account_id: account?.id,
           tier: account?.tier || "free",
+          page_context: {
+            pathname,
+            search: typeof window !== "undefined" ? window.location.search : "",
+            page_key: assistantContext.pageKey,
+            page_data: assistantContext.pageData,
+            recent_errors: assistantContext.recentErrors,
+          },
         }),
       });
 

@@ -38,6 +38,11 @@ import {
   flowStatusBadgeClass,
   WhatsAppFlowDetailModal,
 } from "@/components/whatsapp/WhatsAppFlowDetailModal";
+import {
+  clearAssistantPageContext,
+  recordAssistantError,
+  setAssistantPageContext,
+} from "@/features/agent/assistantContext";
 import type { AccountChannelIntegrationsSummary } from "@/lib/channel-integrations";
 import type { CoexistenceState } from "@/lib/whatsapp-coexistence";
 import type { WhatsAppFlowSummary } from "@/lib/whatsapp-flows";
@@ -323,7 +328,9 @@ export function WhatsAppDashboard({
           : "Template statuses refreshed.",
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to sync templates.");
+      const msg = err instanceof Error ? err.message : "Failed to sync templates.";
+      recordAssistantError(msg, "whatsapp:templates");
+      toast.error(msg);
     } finally {
       setSyncingTemplates(false);
       setRefreshingTemplates(false);
@@ -536,7 +543,9 @@ export function WhatsAppDashboard({
       }
       void loadFlows();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to create Flow.");
+      const msg = err instanceof Error ? err.message : "Failed to create Flow.";
+      recordAssistantError(msg, "whatsapp:flows");
+      toast.error(msg);
     } finally {
       setCreatingFlow(null);
     }
@@ -555,6 +564,64 @@ export function WhatsAppDashboard({
       return true;
     });
   }, [integrations?.whatsapp.templates, templateSearch, templateStatusFilter]);
+
+  useEffect(() => {
+    setAssistantPageContext("whatsapp_dashboard", {
+      active_tab: activeTab,
+      tier,
+      can_connect_whatsapp: canConnectWhatsApp,
+      connected: Boolean(integrations?.whatsapp.connected),
+      phone_number: integrations?.whatsapp.phone_number ?? null,
+      waba_id: integrations?.whatsapp.waba_id ?? null,
+      templates_summary: integrations?.whatsapp.templates_summary ?? null,
+      flagged_templates: (integrations?.whatsapp.templates || [])
+        .filter((t) => t.status === "REJECTED" || t.status === "PAUSED")
+        .map((t) => ({ name: t.name, status: t.status })),
+      flows_count: flows.length,
+      flows: flows.map((f) => ({
+        id: f.id,
+        name: f.name,
+        status: f.status,
+        validation_errors_count: f.validation_errors?.length ?? 0,
+        validation_errors: f.validation_errors?.slice(0, 3),
+        health_can_send: f.health_status?.can_send_message ?? null,
+      })),
+      selected_flow: selectedFlow
+        ? {
+            id: selectedFlow.id,
+            name: selectedFlow.name,
+            status: selectedFlow.status,
+            validation_errors: selectedFlow.validation_errors?.slice(0, 5),
+          }
+        : null,
+      phone_health: health
+        ? {
+            quality_rating: health.quality_rating,
+            messaging_limit_tier: health.messaging_limit_tier,
+            name_status: health.name_status,
+            code_verification_status: health.code_verification_status,
+          }
+        : null,
+      coexistence_enabled: coexistence?.enabled ?? false,
+    });
+  }, [
+    activeTab,
+    canConnectWhatsApp,
+    coexistence?.enabled,
+    flows,
+    health,
+    integrations?.whatsapp.connected,
+    integrations?.whatsapp.phone_number,
+    integrations?.whatsapp.templates,
+    integrations?.whatsapp.templates_summary,
+    integrations?.whatsapp.waba_id,
+    selectedFlow,
+    tier,
+  ]);
+
+  useEffect(() => {
+    return () => clearAssistantPageContext("whatsapp_dashboard");
+  }, []);
 
   if (loadingStatus) {
     return (

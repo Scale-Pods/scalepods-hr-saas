@@ -5,6 +5,10 @@ import {
   buildDialnexaKnowledgeSummary,
   findDialnexaSettingMatch,
 } from "@/features/agent/dialnexaSettingsHelp";
+import {
+  buildLiveAccountDiagnostics,
+  buildScalePodsKnowledgeSummary,
+} from "@/features/agent/liveDiagnostics";
 import { supabaseServer } from "@/lib/supabase/server";
 
 interface RawAgentResponse {
@@ -104,6 +108,8 @@ export async function POST(req: NextRequest) {
     const history = Array.isArray(body.history) ? body.history : [];
     const category = typeof body.category === "string" ? body.category : "General Support";
     const subject = typeof body.subject === "string" ? body.subject : "";
+    const pageContext =
+      body.page_context && typeof body.page_context === "object" ? body.page_context : {};
 
     if (!message && action === "chat") {
       return NextResponse.json({ error: "Message is required." }, { status: 400 });
@@ -145,6 +151,17 @@ export async function POST(req: NextRequest) {
       // Continue with provided body details
     }
 
+    const liveDiagnostics =
+      accountId && accountId !== "acc_unknown"
+        ? await buildLiveAccountDiagnostics({
+            userId: accountId,
+            pathname:
+              typeof (pageContext as { pathname?: unknown }).pathname === "string"
+                ? (pageContext as { pathname: string }).pathname
+                : undefined,
+          })
+        : {};
+
     const payload = {
       action,
       message,
@@ -155,25 +172,13 @@ export async function POST(req: NextRequest) {
       tier,
       category,
       subject,
+      page_context: pageContext,
+      live_diagnostics: liveDiagnostics,
+      product_knowledge: buildScalePodsKnowledgeSummary(),
       dialnexa_knowledge: buildDialnexaKnowledgeSummary(),
     };
 
-    if (action === "chat") {
-      const q = message.toLowerCase();
-      const isDialnexaQuery =
-        findDialnexaSettingMatch(q).length > 0 ||
-        q.includes("dialnexa") ||
-        q.includes("voice agent") ||
-        q.includes("custom agent") ||
-        q.includes("agent studio") ||
-        q.includes("voice screening");
-
-      if (isDialnexaQuery) {
-        return NextResponse.json(cleanAndNormalizeResponse(getScalePodsDashboardAnswer(message)));
-      }
-    }
-
-    // Forward to n8n workflow webhook
+    // Forward to n8n workflow webhook (uses OpenAI with full page_context + live_diagnostics)
     const env = getEnv();
     const n8nBase = env.NEXT_PUBLIC_N8N_BASE_URL
       ? env.NEXT_PUBLIC_N8N_BASE_URL.replace(/\/+$/, "").replace(/\/webhook\/?$/, "")
@@ -189,7 +194,7 @@ export async function POST(req: NextRequest) {
             Accept: "application/json",
           },
           body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(12000),
+          signal: AbortSignal.timeout(15000),
         });
 
         if (n8nRes.ok) {
@@ -200,6 +205,21 @@ export async function POST(req: NextRequest) {
         }
       } catch (n8nErr) {
         console.warn("n8n support-chat webhook failed, falling back to local engine:", n8nErr);
+      }
+    }
+
+    if (action === "chat") {
+      const q = message.toLowerCase();
+      const isDialnexaQuery =
+        findDialnexaSettingMatch(q).length > 0 ||
+        q.includes("dialnexa") ||
+        q.includes("voice agent") ||
+        q.includes("custom agent") ||
+        q.includes("agent studio") ||
+        q.includes("voice screening");
+
+      if (isDialnexaQuery) {
+        return NextResponse.json(cleanAndNormalizeResponse(getScalePodsDashboardAnswer(message)));
       }
     }
 
