@@ -25,6 +25,8 @@ powershell.cmd
 test_*.js
 check_*.js
 pnpm-workspace.yaml
+docs/WHATSAPP_*.md
+docs/*whatsapp*
 
 
 
