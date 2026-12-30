@@ -270,6 +270,7 @@ export function PrepareOfferModal({
       "• Aadhaar Card",
       "• PAN Card",
       "• Bank account details (Account Holder Name, Bank Name, Account Number, IFSC Code)",
+      "• NDA (Non-Disclosure Agreement)",
       "",
       "If you have any questions or need any clarification, feel free to reach out.",
       "",
@@ -281,8 +282,8 @@ export function PrepareOfferModal({
     async (force = false) => {
       const fallback =
         offerType === "intern"
-          ? `Internship Offer: ${positionTitle.trim() || "Intern"} at ${companyName.trim() || "Our Team"}`
-          : `Offer of Employment: ${positionTitle.trim() || "Role"} at ${companyName.trim() || "Our Team"}`;
+          ? `Internship Offer Letter – ${positionTitle.trim() || "Intern"} | ${companyName.trim() || "Our Team"}`
+          : `Offer Letter – ${positionTitle.trim() || "Role"} | ${companyName.trim() || "Our Team"}`;
       if (!force && emailSubjectTouched) return;
       if (!emailSubject.trim() || !emailSubjectTouched) {
         setEmailSubject(fallback);

@@ -48,8 +48,8 @@ export async function POST(req: NextRequest) {
   const isIntern = String(body?.letter_type || "").toLowerCase() === "intern";
 
   const fallbackSubject = isIntern
-    ? `Internship Offer: ${positionTitle} at ${companyName}`
-    : `Offer of Employment: ${positionTitle} at ${companyName}`;
+    ? `Internship Offer Letter – ${positionTitle} | ${companyName}`
+    : `Offer Letter – ${positionTitle} | ${companyName}`;
 
   const openAiKey = process.env.OPENAI_API_KEY?.trim();
   if (!openAiKey) {
