@@ -269,7 +269,6 @@ export function PrepareOfferModal({
       "• Aadhaar Card",
       "• PAN Card",
       "• Bank account details (Account Holder Name, Bank Name, Account Number, IFSC Code)",
-      "• NDA (Non-Disclosure Agreement)",
       "",
       "If you have any questions or need any clarification, feel free to reach out.",
       "",
