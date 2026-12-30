@@ -678,9 +678,9 @@ export default function CandidateProfilePage() {
     (application as Record<string, unknown>)?.requested_documents,
   ]);
 
-  const handleAdvance = async () => {
+  const handleAdvance = async (bypassDoc = false) => {
     if (!application?.id) return;
-    if (!isCurrentRoundCompleted) {
+    if (!isCurrentRoundCompleted && !(isDocStage && bypassDoc)) {
       showErrorToast(
         isDocStage
           ? "Cannot advance candidate: Please verify all required documents first."
@@ -692,8 +692,17 @@ export default function CandidateProfilePage() {
     }
     setDecisionBusy(true);
     try {
-      await decideApplication({ applicationId: application.id, action: "advance" });
-      showToast("Application advanced successfully", { kind: "success" });
+      await decideApplication({
+        applicationId: application.id,
+        action: "advance",
+        bypassDocumentVerification: bypassDoc,
+      });
+      showToast(
+        bypassDoc
+          ? "Document verification bypassed — candidate moved to Offer"
+          : "Application advanced successfully",
+        { kind: "success" },
+      );
       refetch();
       queryClient.invalidateQueries({ queryKey: ["candidates", "profile", id] });
     } catch (err) {
@@ -1027,29 +1036,43 @@ export default function CandidateProfilePage() {
                 </Button>
 
                 {application.status !== "offer_sent" && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={decisionBusy || !isCurrentRoundCompleted}
-                    onClick={handleAdvance}
-                    className={cn(
-                      "rounded-xl text-xs gap-1.5",
-                      isCurrentRoundCompleted
-                        ? "border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10 cursor-pointer"
-                        : "opacity-40 cursor-not-allowed bg-muted text-muted-foreground",
+                  <>
+                    {isDocStage && !isCurrentRoundCompleted && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={decisionBusy}
+                        onClick={() => void handleAdvance(true)}
+                        className="rounded-xl text-xs gap-1.5 border-amber-500/40 text-amber-600 hover:bg-amber-500/10 cursor-pointer"
+                        title="Bypass document verification and advance directly to Offer"
+                      >
+                        Bypass Docs
+                      </Button>
                     )}
-                    title={
-                      !isCurrentRoundCompleted
-                        ? isDocStage
-                          ? "Required documents must be verified before advancing"
-                          : isRoundStage
-                            ? "Candidate cannot be advanced without completing the round"
-                            : "Resume screening score is required before advancing"
-                        : "Advance candidate to next stage"
-                    }
-                  >
-                    <CheckCircle className="h-3.5 w-3.5 text-emerald-500" /> Advance
-                  </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={decisionBusy || !isCurrentRoundCompleted}
+                      onClick={() => void handleAdvance(false)}
+                      className={cn(
+                        "rounded-xl text-xs gap-1.5",
+                        isCurrentRoundCompleted
+                          ? "border-emerald-500/30 text-emerald-600 hover:bg-emerald-500/10 cursor-pointer"
+                          : "opacity-40 cursor-not-allowed bg-muted text-muted-foreground",
+                      )}
+                      title={
+                        !isCurrentRoundCompleted
+                          ? isDocStage
+                            ? "Required documents must be verified before advancing"
+                            : isRoundStage
+                              ? "Candidate cannot be advanced without completing the round"
+                              : "Resume screening score is required before advancing"
+                          : "Advance candidate to next stage"
+                      }
+                    >
+                      <CheckCircle className="h-3.5 w-3.5 text-emerald-500" /> Advance
+                    </Button>
+                  </>
                 )}
 
                 {application.status === "offer_sent" ? (

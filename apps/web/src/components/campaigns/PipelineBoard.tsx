@@ -168,6 +168,7 @@ export function PipelineBoard({
 
   // Single advance confirmation dialog state
   const [advancingCandidate, setAdvancingCandidate] = useState<ViewCandidate | null>(null);
+  const [bypassDocVerification, setBypassDocVerification] = useState(false);
 
   // Rejection confirmation dialog state
   const [rejectingCandidate, setRejectingCandidate] = useState<ViewCandidate | null>(null);
@@ -350,6 +351,7 @@ export function PipelineBoard({
       }
     }
     opts.push({ value: "document_verification", label: "Document Verification" });
+    opts.push({ value: "offer", label: "Offer (Skip Document Verification)" });
     return opts;
   }, [rounds, bulkStageKey]);
 
@@ -513,7 +515,7 @@ export function PipelineBoard({
   };
 
   // Action handlers
-  const requestAdvanceConfirmation = (cand: ViewCandidate) => {
+  const requestAdvanceConfirmation = (cand: ViewCandidate, bypassDoc = false) => {
     if (!cand.application_id) {
       showErrorToast("Cannot advance legacy record without application entity.");
       return;
@@ -530,7 +532,7 @@ export function PipelineBoard({
       cand.status === "documents_requested" ||
       cand.status === "documents_verified";
 
-    if (isDocStage && !isCandidateDocsVerified(cand)) {
+    if (isDocStage && !isCandidateDocsVerified(cand) && !bypassDoc) {
       const hasDocs = cand.requested_documents && cand.requested_documents.length > 0;
       showErrorToast(
         hasDocs
@@ -558,6 +560,7 @@ export function PipelineBoard({
       }
     }
 
+    setBypassDocVerification(bypassDoc);
     setAdvancingCandidate(cand);
   };
 
@@ -570,9 +573,15 @@ export function PipelineBoard({
       await decideApplication({
         applicationId: cand.application_id,
         action: "advance",
+        bypassDocumentVerification: bypassDocVerification,
       });
       setAdvancingCandidate(null);
-      showToast(`Advanced ${cand.name || cand.email} to next stage.`);
+      setBypassDocVerification(false);
+      showToast(
+        bypassDocVerification
+          ? `Advanced ${cand.name || cand.email} directly to Offer (document verification bypassed).`
+          : `Advanced ${cand.name || cand.email} to next stage.`,
+      );
       onRefresh();
     } catch (err) {
       showErrorToast(err);
@@ -1280,29 +1289,43 @@ export function PipelineBoard({
                                   (() => {
                                     const docsVerified = isCandidateDocsVerified(cand);
                                     return (
-                                      <Button
-                                        size="sm"
-                                        disabled={isBusy || isJobClosed || !docsVerified}
-                                        onClick={() => requestAdvanceConfirmation(cand)}
-                                        className={cn(
-                                          "h-6 px-2.5 text-[10px] font-semibold gap-1 shadow-2xs shrink-0 whitespace-nowrap",
-                                          docsVerified
-                                            ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-                                            : "opacity-40 cursor-not-allowed bg-muted text-muted-foreground",
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        {!docsVerified && (
+                                          <Button
+                                            size="sm"
+                                            variant="outline"
+                                            disabled={isBusy || isJobClosed}
+                                            onClick={() => requestAdvanceConfirmation(cand, true)}
+                                            className="h-6 px-2 text-[10px] font-semibold border-amber-500/40 text-amber-600 hover:bg-amber-500/10 shrink-0 whitespace-nowrap cursor-pointer"
+                                            title="Bypass document verification and advance directly to Offer"
+                                          >
+                                            Skip Docs
+                                          </Button>
                                         )}
-                                        title={
-                                          !docsVerified
-                                            ? "All required documents must be checked and verified before advancing to Offer stage"
-                                            : "Advance candidate to Offers stage"
-                                        }
-                                      >
-                                        {isBusy ? (
-                                          <Loader2 className="h-3 w-3 animate-spin" />
-                                        ) : (
-                                          <ArrowRight className="h-3 w-3" />
-                                        )}
-                                        Advance
-                                      </Button>
+                                        <Button
+                                          size="sm"
+                                          disabled={isBusy || isJobClosed || !docsVerified}
+                                          onClick={() => requestAdvanceConfirmation(cand)}
+                                          className={cn(
+                                            "h-6 px-2.5 text-[10px] font-semibold gap-1 shadow-2xs shrink-0 whitespace-nowrap",
+                                            docsVerified
+                                              ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                                              : "opacity-40 cursor-not-allowed bg-muted text-muted-foreground",
+                                          )}
+                                          title={
+                                            !docsVerified
+                                              ? "All required documents must be checked and verified before advancing to Offer stage"
+                                              : "Advance candidate to Offers stage"
+                                          }
+                                        >
+                                          {isBusy ? (
+                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                          ) : (
+                                            <ArrowRight className="h-3 w-3" />
+                                          )}
+                                          Advance
+                                        </Button>
+                                      </div>
                                     );
                                   })()
                                 ) : isOfferStage ? (
@@ -1555,29 +1578,43 @@ export function PipelineBoard({
                                 {(() => {
                                   const docsVerified = isCandidateDocsVerified(cand);
                                   return (
-                                    <Button
-                                      size="sm"
-                                      disabled={isBusy || isJobClosed || !docsVerified}
-                                      onClick={() => requestAdvanceConfirmation(cand)}
-                                      className={cn(
-                                        "h-7 px-2.5 text-xs font-semibold gap-1",
-                                        docsVerified
-                                          ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-                                          : "opacity-40 cursor-not-allowed bg-muted text-muted-foreground",
+                                    <>
+                                      {!docsVerified && (
+                                        <Button
+                                          size="sm"
+                                          variant="outline"
+                                          disabled={isBusy || isJobClosed}
+                                          onClick={() => requestAdvanceConfirmation(cand, true)}
+                                          className="h-7 px-2 text-xs font-semibold border-amber-500/40 text-amber-600 hover:bg-amber-500/10 cursor-pointer"
+                                          title="Bypass document verification and advance directly to Offer"
+                                        >
+                                          Skip Docs
+                                        </Button>
                                       )}
-                                      title={
-                                        !docsVerified
-                                          ? "All required documents must be checked and verified before advancing to Offer stage"
-                                          : "Advance candidate to Offers stage"
-                                      }
-                                    >
-                                      {isBusy ? (
-                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                      ) : (
-                                        <ArrowRight className="h-3.5 w-3.5" />
-                                      )}
-                                      Advance to Offer
-                                    </Button>
+                                      <Button
+                                        size="sm"
+                                        disabled={isBusy || isJobClosed || !docsVerified}
+                                        onClick={() => requestAdvanceConfirmation(cand)}
+                                        className={cn(
+                                          "h-7 px-2.5 text-xs font-semibold gap-1",
+                                          docsVerified
+                                            ? "bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                                            : "opacity-40 cursor-not-allowed bg-muted text-muted-foreground",
+                                        )}
+                                        title={
+                                          !docsVerified
+                                            ? "All required documents must be checked and verified before advancing to Offer stage"
+                                            : "Advance candidate to Offers stage"
+                                        }
+                                      >
+                                        {isBusy ? (
+                                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                        ) : (
+                                          <ArrowRight className="h-3.5 w-3.5" />
+                                        )}
+                                        Advance to Offer
+                                      </Button>
+                                    </>
                                   );
                                 })()}
                               </div>
@@ -2066,6 +2103,7 @@ export function PipelineBoard({
         onOpenChange={(open) => {
           if (!open && actionBusyId !== advancingCandidate?.application_id) {
             setAdvancingCandidate(null);
+            setBypassDocVerification(false);
           }
         }}
       >
@@ -2077,10 +2115,60 @@ export function PipelineBoard({
             </AlertDialogTitle>
             <AlertDialogDescription>
               Are you sure you want{" "}
-              <strong>{advancingCandidate?.name || advancingCandidate?.email}</strong> to advance to
-              the next stage?
+              <strong>{advancingCandidate?.name || advancingCandidate?.email}</strong> to advance to{" "}
+              {bypassDocVerification
+                ? "the Offer stage (bypassing Document Verification)"
+                : "the next stage"}
+              ?
             </AlertDialogDescription>
           </AlertDialogHeader>
+
+          {(() => {
+            if (!advancingCandidate) return null;
+            const isDocStage =
+              advancingCandidate.current_stage === "document_verification" ||
+              advancingCandidate.current_stage === "Document Verification" ||
+              advancingCandidate.status === "document_verification" ||
+              advancingCandidate.status === "documents_requested" ||
+              advancingCandidate.status === "documents_verified";
+            const totalRounds = Math.max(rounds.length, campaign.number_of_rounds || 1);
+            const currentRoundNum =
+              advancingCandidate.current_round_number ?? advancingCandidate.round_number ?? 0;
+            const isFinalRound = !isDocStage && currentRoundNum >= totalRounds;
+
+            if (isDocStage && bypassDocVerification) {
+              return (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-300">
+                  Document verification is incomplete. Proceeding will bypass document verification
+                  and move this candidate directly to <strong>Offer</strong>.
+                </div>
+              );
+            }
+
+            if (isFinalRound) {
+              return (
+                <label className="flex items-start gap-2 rounded-lg border border-border/70 bg-muted/30 p-3 text-xs cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={bypassDocVerification}
+                    disabled={actionBusyId === advancingCandidate.application_id}
+                    onChange={(e) => setBypassDocVerification(e.target.checked)}
+                    className="mt-0.5 h-3.5 w-3.5 accent-primary"
+                  />
+                  <span>
+                    <span className="font-semibold text-foreground">
+                      Bypass Document Verification
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      Skip Document Verification and move directly to the Offer stage.
+                    </span>
+                  </span>
+                </label>
+              );
+            }
+
+            return null;
+          })()}
 
           <AlertDialogFooter>
             <AlertDialogCancel disabled={actionBusyId === advancingCandidate?.application_id}>

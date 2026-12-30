@@ -317,4 +317,105 @@ describe("POST /api/applications/bulk-command", () => {
       }),
     );
   });
+
+  it("advances directly to offer when target_stage is offer (bypassing document_verification)", async () => {
+    const appUpdates: Array<Record<string, unknown>> = [];
+    const ledgerInserts: Array<Record<string, unknown>> = [];
+
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "applications") {
+        return {
+          select: vi.fn().mockReturnValue({
+            in: vi.fn().mockReturnValue({
+              eq: vi.fn().mockResolvedValue({
+                data: [
+                  {
+                    id: "app-1",
+                    candidate_id: "cand-1",
+                    campaign_id: "camp-1",
+                    account_id: "acc-1",
+                    current_stage: "round",
+                    current_round_number: 2,
+                    status: "active",
+                    campaigns: { id: "camp-1", number_of_rounds: 2 },
+                  },
+                ],
+                error: null,
+              }),
+            }),
+          }),
+          update: vi.fn((vals: Record<string, unknown>) => {
+            appUpdates.push(vals);
+            return { eq: vi.fn().mockResolvedValue({ error: null }) };
+          }),
+        };
+      }
+      if (table === "round_instances") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({
+                order: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockReturnValue({
+                    maybeSingle: vi
+                      .fn()
+                      .mockResolvedValue({ data: { id: "ri-2", status: "completed" } }),
+                  }),
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "workflow_outbox") {
+        return {
+          update: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              in: vi.fn().mockResolvedValue({ error: null }),
+            }),
+          }),
+        };
+      }
+      if (table === "decision_ledger") {
+        return {
+          insert: vi.fn((vals: Record<string, unknown>) => {
+            ledgerInserts.push(vals);
+            return Promise.resolve({ error: null });
+          }),
+        };
+      }
+      if (table === "audit_logs") {
+        return { insert: vi.fn().mockResolvedValue({ error: null }) };
+      }
+      return {};
+    });
+
+    const req = new NextRequest("http://localhost/api/applications/bulk-command", {
+      method: "POST",
+      headers: { authorization: "Bearer tok-1" },
+      body: JSON.stringify({
+        application_ids: ["app-1"],
+        target_stage: "offer",
+      }),
+    });
+
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { succeeded: number; overridden: number };
+    expect(json.succeeded).toBe(1);
+    expect(json.overridden).toBe(1);
+
+    expect(appUpdates).toContainEqual({
+      current_stage: "offer",
+      current_round_number: null,
+      status: "offer_ready",
+    });
+    expect(ledgerInserts).toContainEqual(
+      expect.objectContaining({
+        application_id: "app-1",
+        stage: "document_verification",
+        score: null,
+      }),
+    );
+  });
 });

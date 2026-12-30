@@ -86,7 +86,11 @@ export async function POST(req: NextRequest) {
           .eq("id", payload.application_id)
           .maybeSingle();
 
-        // 1. If currently in document verification stage, verify all documents before advancing to offer stage
+        const bypassDocVerification = Boolean(payload.bypass_document_verification);
+        const cleanOverrideReason =
+          typeof payload.override_reason === "string" ? payload.override_reason.trim() : "";
+
+        // 1. If currently in document verification stage, verify all documents before advancing to offer stage (unless bypassed)
         if (appRow && appRow.current_stage === "document_verification") {
           const { data: fullApp } = await adminSupabase
             .from("applications")
@@ -103,7 +107,7 @@ export async function POST(req: NextRequest) {
             (reqDocs.length > 0 &&
               reqDocs.every((d) => (typeof d === "string" ? false : d.status === "verified")));
 
-          if (!allVerified) {
+          if (!allVerified && !bypassDocVerification) {
             return NextResponse.json(
               {
                 error:
@@ -123,11 +127,24 @@ export async function POST(req: NextRequest) {
             })
             .eq("id", appRow.id);
 
+          if (!allVerified && bypassDocVerification) {
+            await adminSupabase.from("decision_ledger").insert({
+              application_id: appRow.id,
+              round_instance_id: null,
+              stage: "document_verification",
+              score: null,
+              rationale: cleanOverrideReason
+                ? `BYPASSED DOCUMENT VERIFICATION: ${cleanOverrideReason}`
+                : "BYPASSED DOCUMENT VERIFICATION: Advanced directly to Offer",
+            });
+          }
+
           return NextResponse.json({
             success: true,
             application_id: appRow.id,
             status: "offer_ready",
             stage: "offer",
+            bypassed_document_verification: !allVerified && bypassDocVerification,
           });
         }
 
@@ -376,7 +393,36 @@ export async function POST(req: NextRequest) {
 
           const totalRounds = campaignRow?.number_of_rounds || 1;
           if (appRow.current_round_number >= totalRounds) {
-            // Past final interview round: Advance to Document Verification
+            // Past final interview round: Advance to Document Verification, or directly to Offer if bypassed
+            if (bypassDocVerification) {
+              await adminSupabase
+                .from("applications")
+                .update({
+                  current_stage: "offer",
+                  current_round_number: null,
+                  status: "offer_ready",
+                })
+                .eq("id", appRow.id);
+
+              await adminSupabase.from("decision_ledger").insert({
+                application_id: appRow.id,
+                round_instance_id: null,
+                stage: "document_verification",
+                score: null,
+                rationale: cleanOverrideReason
+                  ? `BYPASSED DOCUMENT VERIFICATION: ${cleanOverrideReason}`
+                  : "BYPASSED DOCUMENT VERIFICATION: Advanced directly to Offer from final round",
+              });
+
+              return NextResponse.json({
+                success: true,
+                application_id: appRow.id,
+                status: "offer_ready",
+                stage: "offer",
+                bypassed_document_verification: true,
+              });
+            }
+
             await adminSupabase
               .from("applications")
               .update({

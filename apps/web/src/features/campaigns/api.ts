@@ -443,6 +443,8 @@ export async function decideApplication(params: {
   applicationId: string;
   action: "advance" | "reject" | "hold" | "resume";
   rejectionReason?: string | null;
+  bypassDocumentVerification?: boolean;
+  overrideReason?: string | null;
 }): Promise<Record<string, unknown>> {
   const supabase = supabaseBrowser();
   const { data } = await supabase.auth.getSession();
@@ -458,6 +460,8 @@ export async function decideApplication(params: {
       action: params.action,
       rejection_reason: params.rejectionReason ?? null,
       confirm_rejection: params.action === "reject",
+      bypass_document_verification: params.bypassDocumentVerification ?? false,
+      override_reason: params.overrideReason ?? null,
     }),
   });
   const result = await response.json().catch(() => ({}));

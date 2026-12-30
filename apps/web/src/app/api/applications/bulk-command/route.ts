@@ -10,7 +10,7 @@ const bulkAdvanceSchema = z.object({
   application_ids: z.array(z.string().min(1)).min(1).max(200),
   target_stage: z
     .string()
-    .regex(/^(next|document_verification|round_[1-9]\d*)$/)
+    .regex(/^(next|document_verification|offer|round_[1-9]\d*)$/)
     .optional()
     .default("next"),
   override_incomplete: z.boolean().optional().default(false),
@@ -144,10 +144,12 @@ export async function POST(req: NextRequest) {
         const currentRoundNum = isInRound ? (app.current_round_number as number) : 0;
 
         // Resolve destination stage / round number
-        let destStage: "round" | "document_verification" = "round";
+        let destStage: "round" | "document_verification" | "offer" = "round";
         let destRoundNum: number | null = null;
 
-        if (target_stage === "document_verification") {
+        if (target_stage === "offer") {
+          destStage = "offer";
+        } else if (target_stage === "document_verification") {
           destStage = "document_verification";
         } else if (target_stage.startsWith("round_")) {
           const parsedNum = Number(target_stage.slice("round_".length));
@@ -201,9 +203,11 @@ export async function POST(req: NextRequest) {
         }
 
         const isSkippingIntermediate =
-          destStage === "document_verification"
-            ? currentRoundNum < totalRounds
-            : (destRoundNum ?? 1) > currentRoundNum + 1;
+          destStage === "offer"
+            ? true
+            : destStage === "document_verification"
+              ? currentRoundNum < totalRounds
+              : (destRoundNum ?? 1) > currentRoundNum + 1;
 
         const needsOverride = !currentRoundCompleted || isSkippingIntermediate;
         if (!currentRoundCompleted && !override_incomplete) {
@@ -247,7 +251,9 @@ export async function POST(req: NextRequest) {
 
         // 3. Mark any intermediate skipped rounds as skipped without firing n8n/outbox
         const lastSkippedRound =
-          destStage === "document_verification" ? totalRounds : (destRoundNum ?? 1) - 1;
+          destStage === "document_verification" || destStage === "offer"
+            ? totalRounds
+            : (destRoundNum ?? 1) - 1;
         for (let r = currentRoundNum + 1; r <= lastSkippedRound; r++) {
           const { data: existingInter } = await adminSupabase
             .from("round_instances")
@@ -272,7 +278,24 @@ export async function POST(req: NextRequest) {
         }
 
         // 4. Advance to destination stage/round & trigger ONLY destination round's notifications
-        if (destStage === "document_verification") {
+        if (destStage === "offer") {
+          await adminSupabase
+            .from("applications")
+            .update({
+              current_stage: "offer",
+              current_round_number: null,
+              status: "offer_ready",
+            })
+            .eq("id", app.id);
+
+          await adminSupabase.from("decision_ledger").insert({
+            application_id: app.id,
+            round_instance_id: null,
+            stage: "document_verification",
+            score: null,
+            rationale: `BULK OVERRIDE (Bypassed Document Verification): ${cleanReason || "Advanced directly to Offer"}`,
+          });
+        } else if (destStage === "document_verification") {
           await adminSupabase
             .from("applications")
             .update({

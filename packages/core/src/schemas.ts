@@ -542,6 +542,8 @@ export const applicationDecisionSchema = z.object({
   action: z.enum(["advance", "reject", "hold", "resume"]),
   rejection_reason: z.string().optional().nullable(),
   confirm_rejection: z.boolean().default(false),
+  bypass_document_verification: z.boolean().optional().default(false),
+  override_reason: z.string().max(500).optional().nullable(),
 });
 
 export type ApplicationDecisionPayload = z.infer<typeof applicationDecisionSchema>;
