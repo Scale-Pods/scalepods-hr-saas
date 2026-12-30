@@ -244,7 +244,6 @@ export function PrepareOfferModal({
   const [sending, setSending] = useState(false);
   const [emailSubject, setEmailSubject] = useState("");
   const [emailSubjectTouched, setEmailSubjectTouched] = useState(false);
-  const [suggestingSubject, setSuggestingSubject] = useState(false);
   const [emailBody, setEmailBody] = useState("");
   const [emailBodyTouched, setEmailBodyTouched] = useState(false);
   const [extraAttachments, setExtraAttachments] = useState<ExtraAttachment[]>([]);
@@ -288,7 +287,6 @@ export function PrepareOfferModal({
       if (!emailSubject.trim() || !emailSubjectTouched) {
         setEmailSubject(fallback);
       }
-      setSuggestingSubject(true);
       try {
         const token = accessToken || (await getAccessToken());
         const res = await fetch("/api/offers/suggest-subject", {
@@ -313,8 +311,6 @@ export function PrepareOfferModal({
         }
       } catch {
         // Keep fallback subject silently
-      } finally {
-        setSuggestingSubject(false);
       }
     },
     [
@@ -1762,29 +1758,9 @@ export function PrepareOfferModal({
                   </div>
 
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <Label
-                        htmlFor="offer-email-subject"
-                        className="text-xs text-muted-foreground"
-                      >
-                        Email Subject
-                      </Label>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-6 px-2 text-[11px] gap-1 text-primary"
-                        disabled={suggestingSubject}
-                        onClick={() => void handleSuggestEmailSubject(true)}
-                      >
-                        {suggestingSubject ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <Sparkles className="h-3 w-3" />
-                        )}
-                        AI Suggest
-                      </Button>
-                    </div>
+                    <Label htmlFor="offer-email-subject" className="text-xs text-muted-foreground">
+                      Email Subject
+                    </Label>
                     <Input
                       id="offer-email-subject"
                       value={emailSubject}
