@@ -9,12 +9,15 @@ import {
   FileSignature,
   FileText,
   Loader2,
+  Mail,
+  Paperclip,
   Send,
   Sparkles,
   Star,
   Trash2,
   Upload,
   Wand2,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -40,6 +43,7 @@ import type { ViewCandidate } from "@/features/campaigns/api";
 import { numberToWords } from "@/lib/number-to-words";
 import {
   cleanOfferTemplateDirectives,
+  extractAllOfferVariables,
   formatOfferVarLabel,
   generateStandardOfferLetterText,
   isOfferTemplatePlaceholder,
@@ -226,12 +230,144 @@ export function PrepareOfferModal({
   });
 
   // Step 3: Preview & Send state
+  type ExtraAttachment = {
+    filename: string;
+    mime_type: string;
+    content_base64: string;
+    size: number;
+  };
   const [previewTab, setPreviewTab] = useState<"letter" | "pdf">("letter");
   const [finalRenderedText, setFinalRenderedText] = useState("");
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState<string | null>(null);
   const [loadingPdfPreview, setLoadingPdfPreview] = useState(false);
   const [pdfPreviewError, setPdfPreviewError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailSubjectTouched, setEmailSubjectTouched] = useState(false);
+  const [suggestingSubject, setSuggestingSubject] = useState(false);
+  const [emailBody, setEmailBody] = useState("");
+  const [emailBodyTouched, setEmailBodyTouched] = useState(false);
+  const [extraAttachments, setExtraAttachments] = useState<ExtraAttachment[]>([]);
+  const extraAttachmentInputRef = useRef<HTMLInputElement>(null);
+
+  const buildDefaultEmailBody = useCallback(() => {
+    const firstName = (candidateName.trim() || candidate?.name || "Candidate").split(/\s+/)[0];
+    const company = companyName.trim() || "our team";
+    const role = positionTitle.trim() || "the position";
+    const isIntern = offerType === "intern";
+    const offerLabel = isIntern ? "internship offer letter" : "offer letter";
+    const processingLabel = isIntern ? "stipend processing" : "payroll and onboarding";
+
+    return [
+      `Dear ${firstName},`,
+      "",
+      `Welcome to ${company}!`,
+      "",
+      `Please find attached your ${offerLabel} for the role of ${role} at ${company}. The document contains all details regarding the role, terms of engagement, and compensation.`,
+      "",
+      `Kindly review the letter and share a signed copy once accepted. Along with the signed copy, please also share the following documents/details for our records and ${processingLabel}:`,
+      "",
+      "• Aadhaar Card",
+      "• PAN Card",
+      "• Bank account details (Account Holder Name, Bank Name, Account Number, IFSC Code)",
+      "",
+      "If you have any questions or need any clarification, feel free to reach out.",
+      "",
+      "We’re excited to have you onboard and look forward to working together.",
+    ].join("\n");
+  }, [candidateName, candidate?.name, companyName, positionTitle, offerType]);
+
+  const handleSuggestEmailSubject = useCallback(
+    async (force = false) => {
+      const fallback =
+        offerType === "intern"
+          ? `Internship Offer: ${positionTitle.trim() || "Intern"} at ${companyName.trim() || "Our Team"}`
+          : `Offer of Employment: ${positionTitle.trim() || "Role"} at ${companyName.trim() || "Our Team"}`;
+      if (!force && emailSubjectTouched) return;
+      if (!emailSubject.trim() || !emailSubjectTouched) {
+        setEmailSubject(fallback);
+      }
+      setSuggestingSubject(true);
+      try {
+        const token = accessToken || (await getAccessToken());
+        const res = await fetch("/api/offers/suggest-subject", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify({
+            candidate_name: candidateName.trim() || candidate?.name || "Candidate",
+            position_title: positionTitle.trim() || "Open Position",
+            company_name: companyName.trim() || "Our Team",
+            letter_type: offerType,
+          }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { subject?: string };
+          if (data.subject?.trim()) {
+            setEmailSubject(data.subject.trim());
+            if (force) setEmailSubjectTouched(false);
+          }
+        }
+      } catch {
+        // Keep fallback subject silently
+      } finally {
+        setSuggestingSubject(false);
+      }
+    },
+    [
+      offerType,
+      positionTitle,
+      companyName,
+      emailSubjectTouched,
+      emailSubject,
+      accessToken,
+      candidateName,
+      candidate?.name,
+    ],
+  );
+
+  const handleExtraAttachmentPick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+
+    const remainingSlots = 5 - extraAttachments.length;
+    if (remainingSlots <= 0) {
+      showErrorToast("You can attach up to 5 additional documents.");
+      if (extraAttachmentInputRef.current) extraAttachmentInputRef.current.value = "";
+      return;
+    }
+
+    const picked = files.slice(0, remainingSlots);
+    for (const file of picked) {
+      if (file.size > 5 * 1024 * 1024) {
+        showErrorToast(`"${file.name}" exceeds the 5 MB per-file limit.`);
+        continue;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        const base64 = result.includes("base64,") ? result.split("base64,")[1] : result;
+        if (!base64) return;
+        setExtraAttachments((prev) => {
+          if (prev.length >= 5) return prev;
+          return [
+            ...prev,
+            {
+              filename: file.name,
+              mime_type: file.type || "application/octet-stream",
+              content_base64: base64,
+              size: file.size,
+            },
+          ];
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+
+    if (extraAttachmentInputRef.current) extraAttachmentInputRef.current.value = "";
+  };
 
   // Reset defaults on modal open
   useEffect(() => {
@@ -249,6 +385,11 @@ export function PrepareOfferModal({
     if (account?.name) setSignatoryName(account.name);
     setSignatoryDate(new Date().toISOString().split("T")[0]);
     setSignatureBase64(null);
+    setEmailSubject("");
+    setEmailSubjectTouched(false);
+    setEmailBody("");
+    setEmailBodyTouched(false);
+    setExtraAttachments([]);
 
     const isInternRole = Boolean(
       (campaign?.name && /\bintern(?:ship)?\b/i.test(campaign.name)) ||
@@ -348,14 +489,18 @@ export function PrepareOfferModal({
 
   const hasSelectedTemplate = Boolean(selectedTemplate);
 
-  // Active placeholders list from the template
+  // Active placeholders list from the template (also extract directly from raw_text so none are missed)
   const activeVariables = useMemo(() => {
     if (!selectedTemplate) return [];
     const fields =
       selectedTemplate.placeholders && selectedTemplate.placeholders.length > 0
         ? selectedTemplate.placeholders
         : selectedTemplate.variables || [];
-    return Array.from(new Set(fields));
+    const fromRawText =
+      selectedTemplate.raw_text && !isOfferTemplatePlaceholder(selectedTemplate.raw_text)
+        ? extractAllOfferVariables(selectedTemplate.raw_text)
+        : [];
+    return Array.from(new Set([...fields, ...fromRawText]));
   }, [selectedTemplate]);
 
   const buildAllOfferValues = useCallback((): Record<string, string | undefined> => {
@@ -809,6 +954,8 @@ export function PrepareOfferModal({
     if (isFinished && sendAsIs) {
       // Finished letter with send as-is chosen skips straight to Preview & Send
       setFinalRenderedText("[Finished Letter - Sent As-Is]");
+      if (!emailBodyTouched) setEmailBody(buildDefaultEmailBody());
+      void handleSuggestEmailSubject(false);
       setStep(3);
       void loadPdfPreview();
       return;
@@ -836,6 +983,8 @@ export function PrepareOfferModal({
     }
     const rendered = buildRenderedText();
     setFinalRenderedText(rendered);
+    if (!emailBodyTouched) setEmailBody(buildDefaultEmailBody());
+    void handleSuggestEmailSubject(false);
     setStep(3);
     void loadPdfPreview();
   };
@@ -882,6 +1031,16 @@ export function PrepareOfferModal({
           send_as_is: sendAsIs,
           letter_type: offerType,
           rendered_text: finalRenderedText.trim(),
+          email_subject: emailSubject.trim() || undefined,
+          email_body: emailBody.trim() || undefined,
+          extra_attachments:
+            extraAttachments.length > 0
+              ? extraAttachments.map(({ filename, mime_type, content_base64 }) => ({
+                  filename,
+                  mime_type,
+                  content_base64,
+                }))
+              : undefined,
           field_values: {
             letter_type: offerType,
             candidate_name: candidateName.trim() || candidate.name,
@@ -1586,6 +1745,145 @@ export function PrepareOfferModal({
             {/* ────────────────────────── STEP 3: PREVIEW & SEND ────────────────────────── */}
             {step === 3 && (
               <div className="space-y-4">
+                {/* Email Subject, Body & Additional Attachments */}
+                <div className="rounded-lg border border-border bg-muted/20 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold flex items-center gap-1.5">
+                      <Mail className="h-3.5 w-3.5 text-primary" />
+                      Email Details & Additional Documents
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      To: {candidate?.email || dynamicValues.CANDIDATE_EMAIL || "Candidate Email"}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label
+                        htmlFor="offer-email-subject"
+                        className="text-xs text-muted-foreground"
+                      >
+                        Email Subject
+                      </Label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 px-2 text-[11px] gap-1 text-primary"
+                        disabled={suggestingSubject}
+                        onClick={() => void handleSuggestEmailSubject(true)}
+                      >
+                        {suggestingSubject ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Sparkles className="h-3 w-3" />
+                        )}
+                        AI Suggest
+                      </Button>
+                    </div>
+                    <Input
+                      id="offer-email-subject"
+                      value={emailSubject}
+                      onChange={(e) => {
+                        setEmailSubject(e.target.value);
+                        setEmailSubjectTouched(true);
+                      }}
+                      placeholder="Enter email subject..."
+                      className="h-8 text-xs bg-background"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="offer-email-body" className="text-xs text-muted-foreground">
+                        Email Message
+                      </Label>
+                      {emailBodyTouched && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-6 px-2 text-[11px] text-muted-foreground"
+                          onClick={() => {
+                            setEmailBody(buildDefaultEmailBody());
+                            setEmailBodyTouched(false);
+                          }}
+                        >
+                          Reset to Default
+                        </Button>
+                      )}
+                    </div>
+                    <Textarea
+                      id="offer-email-body"
+                      value={emailBody}
+                      onChange={(e) => {
+                        setEmailBody(e.target.value);
+                        setEmailBodyTouched(true);
+                      }}
+                      rows={7}
+                      className="text-xs bg-background leading-relaxed"
+                      placeholder="Write your email message to the candidate..."
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
+                        <Paperclip className="h-3.5 w-3.5" />
+                        Additional Documents (Optional · up to 5 files, 5 MB each)
+                      </Label>
+                      <div>
+                        <input
+                          ref={extraAttachmentInputRef}
+                          type="file"
+                          multiple
+                          className="hidden"
+                          onChange={handleExtraAttachmentPick}
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 text-xs gap-1"
+                          disabled={extraAttachments.length >= 5}
+                          onClick={() => extraAttachmentInputRef.current?.click()}
+                        >
+                          <Upload className="h-3 w-3" />
+                          Attach Document
+                        </Button>
+                      </div>
+                    </div>
+
+                    {extraAttachments.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {extraAttachments.map((att, idx) => (
+                          <Badge
+                            key={`${att.filename}-${att.size}-${att.content_base64.slice(0, 16)}`}
+                            variant="secondary"
+                            className="text-[11px] py-1 px-2 gap-1.5 font-normal"
+                          >
+                            <Paperclip className="h-3 w-3 text-muted-foreground" />
+                            <span className="max-w-[200px] truncate">{att.filename}</span>
+                            <span className="text-muted-foreground">
+                              ({Math.max(1, Math.round(att.size / 1024))} KB)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExtraAttachments((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-muted-foreground hover:text-destructive ml-0.5"
+                              aria-label={`Remove ${att.filename}`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold">
                     Document Preview (Same file sent to candidate)

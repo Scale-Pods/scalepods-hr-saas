@@ -374,20 +374,22 @@ function parseOfferText(
       continue;
     }
 
-    // Two-column metadata pairing: Dear ... and Starting Date: ...
-    if (
-      line.toLowerCase().startsWith("dear ") &&
-      i + 1 < n &&
-      lines[i + 1].trim().toLowerCase().startsWith("starting date:")
-    ) {
-      items.push({
-        type: "metadata_card",
-        leftLines: [line],
-        rightLines: [lines[i + 1].trim()],
-        height: 20,
-      });
-      i += 2;
-      continue;
+    // Two-column metadata pairing: Dear ... and Starting Date: ... (allowing blank lines between them)
+    if (line.toLowerCase().startsWith("dear ")) {
+      let nextIdx = i + 1;
+      while (nextIdx < n && !lines[nextIdx].trim()) {
+        nextIdx++;
+      }
+      if (nextIdx < n && lines[nextIdx].trim().toLowerCase().startsWith("starting date:")) {
+        items.push({
+          type: "metadata_card",
+          leftLines: [line],
+          rightLines: [lines[nextIdx].trim()],
+          height: 20,
+        });
+        i = nextIdx + 1;
+        continue;
+      }
     }
 
     // 1. Two-column metadata bar (e.g., | Ref: ... | Date: ... | or | Dear ... | Starting Date: ... |)

@@ -569,6 +569,18 @@ export const offerRequestSchema = z.object({
   rendered_html: z.string().optional(),
   candidate_email: z.string().email().optional(),
   company_signer_email: z.string().email().optional(),
+  email_subject: z.string().max(300).optional(),
+  email_body: z.string().max(20000).optional(),
+  extra_attachments: z
+    .array(
+      z.object({
+        filename: z.string().min(1).max(255),
+        mime_type: z.string().min(1).max(150),
+        content_base64: z.string().min(1),
+      }),
+    )
+    .max(5)
+    .optional(),
   field_values: z.record(z.unknown()).default({}),
 });
 
