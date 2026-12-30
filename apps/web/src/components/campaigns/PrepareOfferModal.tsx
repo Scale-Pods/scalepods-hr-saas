@@ -1610,6 +1610,7 @@ export function PrepareOfferModal({
                       const norm = normalizeVarKey(v);
                       if (STANDARD_OFFER_VAR_KEYS.has(norm)) return false;
                       const lower = v.toLowerCase();
+                      if (lower === "letter_type") return false;
                       if (offerType === "fulltime") {
                         if (
                           lower.includes("stipend") ||
@@ -1625,7 +1626,9 @@ export function PrepareOfferModal({
                           lower.includes("special_allowance") ||
                           lower.includes("gross_annual") ||
                           lower.includes("gross_monthly") ||
-                          lower.includes("probation")
+                          lower.includes("probation") ||
+                          lower.includes("incentive") ||
+                          lower.includes("notice_period")
                         ) {
                           return false;
                         }
@@ -1826,13 +1829,18 @@ export function PrepareOfferModal({
                     />
                   </div>
 
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-xs text-muted-foreground flex items-center gap-1.5">
-                        <Paperclip className="h-3.5 w-3.5" />
-                        Additional Documents (Optional · up to 5 files, 5 MB each)
-                      </Label>
-                      <div>
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div className="space-y-0.5">
+                        <Label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                          <Paperclip className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                          Additional Documents
+                        </Label>
+                        <p className="text-[11px] text-muted-foreground">
+                          Optional · up to 5 files, 5 MB each
+                        </p>
+                      </div>
+                      <div className="shrink-0">
                         <input
                           ref={extraAttachmentInputRef}
                           type="file"
@@ -1844,11 +1852,11 @@ export function PrepareOfferModal({
                           type="button"
                           size="sm"
                           variant="outline"
-                          className="h-7 text-xs gap-1"
+                          className="h-8 px-3 text-xs gap-1.5 shrink-0"
                           disabled={extraAttachments.length >= 5}
                           onClick={() => extraAttachmentInputRef.current?.click()}
                         >
-                          <Upload className="h-3 w-3" />
+                          <Upload className="h-3.5 w-3.5" />
                           Attach Document
                         </Button>
                       </div>
